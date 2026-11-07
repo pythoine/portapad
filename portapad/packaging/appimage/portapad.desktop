@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Portapad
+GenericName=PDF Reader
+Comment=Lightweight read-only PDF reader
+Exec=portapad %F
+Icon=portapad
+Terminal=false
+MimeType=application/pdf;
+Categories=Office;Viewer;Graphics;
+Keywords=PDF;Reader;Viewer;Document;
+StartupNotify=true
+StartupWMClass=portapad
+X-AppImage-Version=1.1.2

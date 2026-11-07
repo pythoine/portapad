@@ -1,0 +1,24 @@
+{
+  "id": "portapad",
+  "name": "Portapad",
+  "description": "A lightweight PDF reader.",
+  "component_kind": "reader",
+  "extensions": [
+    ".pdf"
+  ],
+  "portable_command": [
+    "main.py"
+  ],
+  "icon": "portapad/assets/icons/portapad.png",
+  "version": "1.1.2",
+  "publisher": "brunonlinespace",
+  "repository": "https://github.com/brunonlinespace/portapad",
+  "desktop_id": "io.github.brunonlinespace.portapad",
+  "tagline": "Friendly. Fast. Focused.",
+  "publisher_id": "brunonlinespace",
+  "capabilities": {
+    "routing": true,
+    "open": true,
+    "create": false
+  }
+}
