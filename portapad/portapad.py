@@ -5,8 +5,8 @@
 #
 # GPLv3-or-later
 #
-# Version: 1.2.4
-# Source revision: 1.2.4
+# Version: 1.2.5
+# Source revision: 1.2.5
 # ==============================================================================
 
 import html
@@ -140,7 +140,7 @@ PDF_JOIN_DISABLED = False
 
 APP_NAME = "PortaPad"
 APP_ID = "portapad"
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
 GITHUB_URL = "https://github.com/pythoine/portapad"
 ISSUES_URL = f"{GITHUB_URL}/issues"
 ORGANIZATION_NAME = "brunonlinespace"

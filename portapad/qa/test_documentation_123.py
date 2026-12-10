@@ -75,11 +75,24 @@ class DocumentationTests(unittest.TestCase):
         with fitz.open(str(DOCUMENT)) as doc:
             self.assertEqual(len(doc), 9)
             text = "\n".join(page.get_text() for page in doc)
-        self.assertIn("Portapad", text)
-        self.assertIn("1.2.4", text)
+        self.assertIn("PortaPad", text)
+        self.assertIn("1.2.5", text)
         self.assertIn("Join PDFs", text)
         self.assertIn("Keyboard Shortcuts", text)
         self.assertIn("GNU General Public License", text)
+        self.assertIn("Repository: https://github.com/pythoine/portapad", text)
+        self.assertIn("What PortaPad is", text)
+        self.assertIn("About PortaPad", text)
+        self.assertIn("Suite Pythoine: https://github.com/pythoine/suite", text)
+        self.assertIn("Publisher: https://github.com/brunonlinespace/", text)
+        self.assertNotIn("https://github.com/brunonlinespace/portapad", text)
+        self.assertNotIn("Portapad is", text)
+        if 'fitz' in sys.modules:
+            with fitz.open(str(DOCUMENT)) as doc:
+                links = [link.get('uri') for page in doc for link in page.get_links() if link.get('uri')]
+            self.assertNotIn("https://github.com/brunonlinespace/portapad", links)
+            self.assertIn("https://github.com/pythoine/portapad", links)
+            self.assertIn("https://github.com/pythoine/suite", links)
 
     def test_asset_lookup_source_and_appdir_fallback(self):
         classnode = next(x for x in ast.parse(SOURCE).body

@@ -9,7 +9,7 @@ from pathlib import Path
 
 APP_NAME = "PortaPad"
 APP_ID = "portapad"
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
 PROGRAM_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = PROGRAM_ROOT.parent
 MANIFEST = PROGRAM_ROOT / "SOURCE_MANIFEST.sha256"
@@ -167,8 +167,8 @@ def main() -> int:
     for literal in (
         'APP_NAME = "PortaPad"',
         'APP_ID = "portapad"',
-        'APP_VERSION = "1.2.4"',
-        '# Source revision: 1.2.4',
+        'APP_VERSION = "1.2.5"',
+        '# Source revision: 1.2.5',
         'GITHUB_URL = "https://github.com/pythoine/portapad"',
         '--portapad-smoke-test',
         'GUI smoke test passed.',
@@ -376,10 +376,10 @@ def main() -> int:
 
     public_readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
     internal_readme = (PROGRAM_ROOT / "README.md").read_text(encoding="utf-8")
-    if "Current release: **1.2.4**" not in public_readme:
-        fail("public root README must declare the 1.2.4 release")
+    if "Current release: **1.2.5**" not in public_readme:
+        fail("public root README must declare the 1.2.5 release")
     # The public README is locked: only version references and this approved
-    # four-link section may change for the PortaPad 1.2.4 identity release.
+    # four-link section plus application-name/repository references may change for the PortaPad 1.2.5 corrective release.
     approved_links = (
         "## Links\n\n"
         "- PortaPad: <https://github.com/pythoine/portapad>\n"
@@ -389,6 +389,15 @@ def main() -> int:
     )
     if public_readme.count(approved_links) != 1:
         fail("public root README Links section differs from the approved four-link order")
+    if "# PortaPad\n" not in public_readme or 'alt="PortaPad"' not in public_readme:
+        fail("public root README title or logo accessibility name retained old spelling")
+    if public_readme.count("https://github.com/pythoine/portapad") != 4:
+        fail("public root README front and Links references must use current repository")
+    if "https://github.com/brunonlinespace/portapad" in public_readme:
+        fail("public root README contains retired repository URL")
+    if "Portapad" in public_readme.replace(r"\Portapad\portapad.json", ""):
+        fail("public root README contains retired product spelling outside unchanged config path")
+
     if not internal_readme.startswith("# Portapad 1.1.0"):
         fail("existing internal Portapad README must be retained")
     for path in ("appearance.py", "assets/themes/linspectacles-dark.qss", "assets/themes/linspectacles-light.qss", "assets/themes/chicago95/chicago95.qss", "assets/themes/raleigh-dark/raleigh-dark.qss", "assets/themes/chicago95/ATTRIBUTION.md", "assets/themes/raleigh-dark/ATTRIBUTION.md", "assets/themes/raleigh-dark/RALEIGH-LICENSE"):
@@ -446,8 +455,8 @@ def main() -> int:
                          'QDialog#keyboardShortcutsDialog QTableWidget::item:selected'):
             if fragment not in qss:
                 fail(f"{name} missing Beespector Keyboard Shortcuts theme rule: {fragment}")
-    if 'Current release: **1.2.4**' not in public_readme or 'App Drag-and-Drop' not in public_readme:
-        fail("public root README not surgically updated for 1.2.4")
+    if 'Current release: **1.2.5**' not in public_readme or 'App Drag-and-Drop' not in public_readme:
+        fail("public root README not surgically updated for 1.2.5")
     # 1.1.7: Beespector 0.2.2's single owning-window dialog theme model.
     appearance = (PROGRAM_ROOT / "appearance.py").read_text(encoding="utf-8")
     for fragment in (
@@ -568,7 +577,7 @@ def main() -> int:
         drop_down = qss.split("QComboBox::drop-down {", 1)[1].split("}", 1)[0]
         if f"border-left: 1px solid {colour};" not in drop_down:
             fail(f"1.1.9 original Retro dropdown bevel edge missing: {name}")
-    if '- **Documentation** (`F1`) — opens the bundled PDF documentation in a separate Portapad window.' not in public_readme:
+    if '- **Documentation** (`F1`) — opens the bundled PDF documentation in a separate PortaPad window.' not in public_readme:
         fail("public README does not describe the approved Documentation target")
     if '- PyQt6 `>=6.6,<6.12`' not in public_readme:
         fail("public README dependency constraint does not match source")
@@ -590,8 +599,8 @@ def main() -> int:
     for fragment in ('except PdfJoinInstallError as exc:', 'retained for recovery at:'):
         if fragment not in finalize_region:
             fail(f"1.2.2 verified-output recovery missing: {fragment}")
-    if hashlib.sha256((PROJECT_ROOT / "README.md").read_bytes()).hexdigest() != "d6619aaf87ff73e6569a7dba8423d30c00ae728a15e51e5e4e85a46118ced196":
-        fail("locked public README changed outside approved version and Links section updates")
+    if hashlib.sha256((PROJECT_ROOT / "README.md").read_bytes()).hexdigest() != "0f356e0160f22949f26d43b7d95673b3bd6d3e43f4b1f954b10553e064f75738":
+        fail("locked public README changed outside approved name, repository, version and Links updates")
     # 1.2.3 PDF-only Documentation; no host Markdown viewer, no PDF engine fork.
     documentation = source_region(source, '    def documentation_path(self):',
                                   '    def report_an_issue(self):')

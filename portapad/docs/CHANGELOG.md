@@ -1,3 +1,10 @@
+## 1.2.5 — Public README and bundled PDF identity corrective (2026-12-10)
+
+- Corrects the 1.2.4 public root README rebrand omission: updates the application name throughout public-facing prose, heading and logo alt text; updates both the introductory repository URL and the logo hyperlink to `github.com/pythoine/portapad`.
+- Preserves the exact four-link order (PortaPad, Issues, Suite Pythoine, Publisher), original README structure and content, publisher attribution, and literal technical paths such as the existing Windows configuration directory.
+- Regenerates and rebundles the nine-page A4 PDF documentation from the corrected 1.2.5 root README; validates document text and external hyperlinks. Help → Documentation / F1 still opens it through the existing separate-window PDF reader path.
+- No PDF reader, Join PDFs, file-management, theme, artwork, packaging, application ID, desktop ID, or other behavioural changes.
+
 ## 1.2.4 — PortaPad identity and repository update (2026-12-10)
 
 - Changes the public application display name to **PortaPad** and the repository/issue URLs to `github.com/pythoine/portapad`; preserves the original publisher `brunonlinespace`, component ID, desktop ID and logo.

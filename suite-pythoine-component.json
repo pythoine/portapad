@@ -10,7 +10,7 @@
     "main.py"
   ],
   "icon": "portapad/assets/icons/portapad.png",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "brunonlinespace",
   "repository": "https://github.com/pythoine/portapad",
   "desktop_id": "io.github.brunonlinespace.portapad",
