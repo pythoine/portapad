@@ -1,6 +1,95 @@
+## 1.2.4 — PortaPad identity and repository update (2026-12-10)
+
+- Changes the public application display name to **PortaPad** and the repository/issue URLs to `github.com/pythoine/portapad`; preserves the original publisher `brunonlinespace`, component ID, desktop ID and logo.
+- Updates the locked root README **only** for version references and its expressly approved Links section (PortaPad, Issues, Suite Pythoine, Publisher). All other root README wording and structure are retained.
+- Updates the bundled nine-page PDF documentation to reflect those exact README changes while preserving its approved A4 presentation and the separate-window F1 workflow.
+- Retains the existing PDF reading, zoom, navigation, joining, printing, themes, menus, shortcuts, file handling and external packaging policy unchanged.
+
+## 1.2.3 — Bundled PDF Documentation in Portapad (2026-12-04)
+
+- Bundles the user-approved A4 PDF documentation, produced from the locked public source-root README with its original print layout; only 1.2.3 version references and the approved Documentation description are updated.
+- Help → Documentation / F1 now opens the bundled PDF in a separate Portapad window through the existing New Window / PDF validation path, keeping the current reader document untouched.
+- Retains the public root README and separate internal README; no document-conversion runtime, external viewer, new PDF renderer or packaging workflow is added.
+- Preserves Qt PDF reader, zoom, navigation, Join PDFs, printing, file operations and both modern/retro themes.
+
+## 1.2.2 — Join PDFs QPdfDocument constructor correction (2026-12-03)
+
+- Corrects the 1.2.1 Join PDFs regression: Qt PDF validation now constructs its independent verification document with the explicit required null-parent argument (`QPdfDocument(None)`), restoring Add PDFs and joined-output page-count validation with the affected PyQt6 binding.
+- Retains the 1.2.1 deterministic Qt document destruction, Windows-only lock retries and verified-output recovery without changing the Linux atomic install path or any PDF reader/printing code.
+- Adds regression coverage for the exact constructor-argument contract and cleanup, plus an optional real Qt Add PDFs integration test for hosts with PyQt6 QtPdf installed. The real Qt test must be run on Windows before live acceptance.
+- Public root README receives version-number replacements only; no existing source files are removed.
+
+## 1.2.1 — Windows Join PDFs installation compatibility (2026-12-03)
+
+- Creates Qt page-count verification documents without dialog ownership and destroys each Qt PDF document synchronously before output installation, ensuring verification handles do not outlive the check.
+- Retains the original atomic `os.replace()` installation. Only Windows sharing/lock violations (WinError 32/33) receive three short bounded retries; Linux remains a single immediate replacement attempt.
+- Preserves the already verified temporary joined PDF for recovery when installation fails, and reports its location and intended destination instead of deleting the completed output.
+- Retains PDF joining backends, page-count checks, source-file safeguards, printing, reading, themes, menus, shortcuts and source-portable packaging unchanged.
+- Public root README receives version-number replacements only.
+
+## 1.2.0 — Theme engine convergence (2026-12-02)
+
+- Converges host palette/font refresh, guarded shell events, shutdown timer and placeholder contrast with Beespector 1.0.0.
+- Rebuilds explicit-theme combo popup palettes on opening, preserves disabled foreground and popup ownership, and themes the Keyboard Shortcuts category selector while retaining editable zoom and Retro bevels.
+- Separates the Raleigh stylesheet from Chicago95, documents intentionally shared original artwork, and removes unused Beespector-specific stylesheet rules.
+- Retains the reader, toolbar geometry, PDF rendering, native choosers, legacy launch overrides, and internal README; updates only release numbers in the public README.
+
+## 1.1.9 — Toolbar consistency, Retro dropdown and Properties (2026-12-02)
+
+- Standardises all primary toolbar controls to a 32 px outer height in all four themes, without modifying the independent Contents Close button.
+- Ports Beespector 0.2.3's original raised Retro zoom dropdown-button bevel painting and corresponding QSS edge corrections; retains editable zoom, popup selection and modern Qt rendering.
+- Ports MaqaronyPad 1.2.10's two-group, read-only Properties layout with existing PDF metadata plus filesystem fields. F4 is unchanged.
+- Corrects the About attribution so only the word `brunonlinespace` is linked, with parentheses unlinked.
+- Rewires Help → Documentation / F1 to the source-root public README while retaining the internal README.
+- Surgically updates only version references, public Documentation description and the existing PyQt6 dependency range in the locked root README; retains reader and file workflows.
+
+## 1.1.8 — Menu ordering, shortcuts and About text separation (2026-12-02)
+
+- File begins Open… → Close Document → Join PDFs… without intervening separators; Close Document is Ctrl+W, Rename F2, Properties F4, and Delete File has no shortcut.
+- Navigate groups Previous/Next Page, then Back/Forward history, then Go To Page; View separates Fit Width/Fit Page from the preceding zoom commands.
+- Restores “Retro appearance” as a separate single-line About statement beneath the GPL licence text; retains existing credits and attribution links.
+- Updates only the agreed public README menu/shortcut lines and version references. Reader, navigation/zoom semantics, themes, packaging, printing, joining and remaining files are unchanged.
+
+## 1.1.7 — Dialog theme consistency and About refinements (2026-12-02)
+
+- Reproduces Beespector 0.2.2's window-owned dialog appearance propagation, show-time theme filter, standard-button icon contrast handling, and Retro Keyboard Shortcuts alternate-row palettes.
+- Keeps Keyboard Shortcuts table alternation consistent under all four shell themes and light/dark host palettes.
+- Adjusts only the agreed About attribution link and paragraph formatting.
+- All reader, file operations, printing, PDF joining, menus, shortcuts, source-portable runtime, and externalised packaging remain unchanged.
+
+## 1.1.6 — Keyboard Shortcuts and menu organisation (2026-12-02)
+
+- Ported Beespector 0.2.1's modeless searchable two-column Keyboard Shortcuts dialog, its token-aware shortcut matching, and LinSpectacles Dark/Light dialog-specific QSS styling.
+- Added C to toggle Contents within the PDF reader, and Ctrl+Shift+/ to open the shortcuts dialog.
+- Reordered File → More Actions to match MaqaronyPad 1.2.10, retaining existing file-operation shortcuts.
+- Reorganised the flat View menu; Toolbar now offers persistent Top/Bottom/Disabled choices, with native-menu restoration access when disabled; corrected the label to App Drag-and-Drop.
+- Retained existing PDF reader, joining, printing, file handling, theme resources and externalised packaging, with only requested root README updates.
+
+## 1.1.5 — Zoom popup selection and page-selector geometry (2026-12-02)
+
+- Corrected the Chicago95/Raleigh zoom popup by painting each text-only option with one selection background, removing the nested native highlight without changing its choices or navigation behaviour.
+- Normalised the height of zoom and page-navigation controls in LinSpectacles Dark/Light as well as Retro, and removed the nested QLineEdit frame/padding from the modern page selector.
+- Preserved all reader, file, print, join and menu workflows, all source files and theme assets; the locked source-root README has version-only replacements.
+
+## 1.1.4 — Retro interface, attribution and external packaging (2026-12-02)
+
+- Added original Chicago95/Raleigh zoom, navigation and Contents-close icons to the Retro appearances, with retained credits and licences.
+- Matched Retro zoom/page compound-control geometry and corrected opaque zoom-popup painting; LinSpectacles themes retain their prior appearance.
+- Added Beespector-style theme attribution links to About; relabelled its Preferences path to Configuration and View → App Drag and Drop to App-Drag-and-Drop.
+- Removed only the AppImage/PyInstaller and Windows packaging trees; source-portable launchers and runtime dependencies remain.
+- Updated the locked root README surgically for version, theme/menu terminology and external packaging; reader/PDF functionality is unchanged.
+
+## 1.1.3 — Application shell themes (2026-12-01)
+
+- Ported Beespector 0.1.6's window-scoped LinSpectacles Dark/Light and Chicago95/Raleigh retro shell themes; View → App Theme chooses Dark/Light and toggles Retro independently.
+- Theme selection persists independently from reader settings, propagates between open windows, and defers restyling while a Qt popup is active.
+- Added original theme attributions/licences, and bundled resources in PyInstaller, AppImage and Windows portable packaging.
+- Retained the existing reader, Single Page mode, page zoom controls, file operations, PDF joining, printing and safety checks; no PDF-page recolouring.
+- Kept the public root README frozen except version references.
+
 # Changelog
 
-## 1.1.2 — Qt PDF dependency / AppImage packaging correction
+## 1.1.3 — Qt PDF dependency / AppImage packaging correction
 
 - Constrains PyQt6 to `>=6.6,<6.12` in the portable runtime and Windows packaging requirements, avoiding the separately packaged Qt PDF modules introduced in PyQt6 6.12.
 - Adds an early Fedora AppImage build preflight that imports `PyQt6.QtPdf` and `PyQt6.QtPdfWidgets` inside the isolated environment before PyInstaller starts.

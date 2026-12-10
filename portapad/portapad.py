@@ -5,8 +5,8 @@
 #
 # GPLv3-or-later
 #
-# Version: 1.1.2
-# Source revision: 1.1.2
+# Version: 1.2.4
+# Source revision: 1.2.4
 # ==============================================================================
 
 import html
@@ -21,7 +21,9 @@ import tempfile
 import traceback
 import unicodedata
 from pathlib import Path
+from datetime import datetime
 
+from PyQt6 import sip
 from PyQt6.QtCore import (
     QEvent, QEventLoop, QMargins, QPointF, QRectF, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal,
 )
@@ -35,6 +37,7 @@ from PyQt6.QtGui import (
     QShortcut,
     QPainter,
     QPixmap,
+    QPalette,
 )
 from PyQt6.QtPrintSupport import QPrintDialog, QPrinter
 from PyQt6.QtWidgets import (
@@ -47,6 +50,7 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -61,6 +65,9 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QStyle,
+    QStyleOptionComboBox,
+    QStyleOptionViewItem,
+    QStyledItemDelegate,
     QStyleFactory,
     QToolButton,
     QTreeView,
@@ -90,6 +97,7 @@ try:
         MAX_MERGE_TOTAL_BYTES,
         PdfJoinCancelled,
         PdfJoinError,
+        PdfJoinInstallError,
         backend_help_text,
         create_joined_temp,
         inspect_file as inspect_join_file,
@@ -105,6 +113,7 @@ except Exception as exc:
     MAX_MERGE_TOTAL_BYTES = 512 * 1024 * 1024
     PdfJoinCancelled = RuntimeError
     PdfJoinError = RuntimeError
+    PdfJoinInstallError = RuntimeError
     _pdf_join_import_error_text = str(exc)
     backend_help_text = lambda error_text=_pdf_join_import_error_text: (
         f"PDF joining backend could not load: {error_text}"
@@ -117,13 +126,22 @@ except Exception as exc:
     PDF_JOIN_MODULE_AVAILABLE = False
     PDF_JOIN_IMPORT_ERROR = exc
 
+from keyboard_shortcuts import KeyboardShortcutsDialog
+
+from appearance import (
+    configure_theme_root, retro_theme_resources, apply_retro_theme,
+    apply_linspectacles_theme, restore_original_window_appearance,
+    apply_dialog_appearance, install_dialog_theme_filter, uninstall_dialog_theme_filter,
+    prepare_combo_popup,
+)
+
 PDF_JOIN_DISABLED = False
 
 
-APP_NAME = "Portapad"
+APP_NAME = "PortaPad"
 APP_ID = "portapad"
-APP_VERSION = "1.1.2"
-GITHUB_URL = "https://github.com/brunonlinespace/portapad"
+APP_VERSION = "1.2.4"
+GITHUB_URL = "https://github.com/pythoine/portapad"
 ISSUES_URL = f"{GITHUB_URL}/issues"
 ORGANIZATION_NAME = "brunonlinespace"
 MAX_CONFIG_SIZE = 64 * 1024
@@ -273,7 +291,7 @@ def qt_exception_hook(exc_type, exc_value, exc_traceback):
     def notify():
         try:
             details = (
-                "Portapad caught an unexpected internal Python error. "
+                "PortaPad caught an unexpected internal Python error. "
                 "The current document may be left in an uncertain state.\n\n"
                 f"{summary}"
             )
@@ -725,10 +743,13 @@ class JoinPdfsDialog(QDialog):
 
     def _qt_page_count(self, path):
         """Use a bounded local Qt event loop for validation, never processEvents()."""
-        document = QPdfDocument(self)
-        loop = QEventLoop(self)
+        # Keep the verification document and its event helpers local. A
+        # dialog-parented QPdfDocument can keep a Windows file handle alive
+        # beyond this call, blocking the final atomic rename.
+        document = QPdfDocument(None)
+        loop = QEventLoop()
         timed_out = {"value": False}
-        timer = QTimer(self)
+        timer = QTimer()
         timer.setSingleShot(True)
 
         def finish_if_terminal(status):
@@ -761,7 +782,13 @@ class JoinPdfsDialog(QDialog):
             return int(pages)
         finally:
             timer.stop()
-            document.close()
+            try:
+                document.close()
+            finally:
+                # Deterministically destroy the underlying Qt object before
+                # the caller attempts os.replace() on Windows. deleteLater()
+                # would leave the handle alive until a later event-loop turn.
+                sip.delete(document)
 
     def _inspect_path(self, path):
         path = os.path.abspath(os.path.expanduser(os.fspath(path)))
@@ -954,6 +981,20 @@ class JoinPdfsDialog(QDialog):
             install_joined_output(temporary, destination)
             result["temporary"] = None
             result["pages"] = actual_pages
+        except PdfJoinInstallError as exc:
+            # The output passed the Qt page-count check. Do not destroy the
+            # verified result merely because Windows (or a network filesystem)
+            # prevented the final atomic rename.
+            message = str(exc)
+            if temporary and os.path.isfile(temporary):
+                message += (
+                    "\n\nThe verified joined PDF was retained for recovery at:\n"
+                    f"{temporary}\n\nRequested destination:\n{destination}"
+                )
+            else:
+                message += f"\n\nRequested destination:\n{destination}"
+            self._present_join_failure(message)
+            return
         except Exception as exc:
             if temporary and os.path.exists(temporary):
                 try:
@@ -1137,25 +1178,122 @@ class DropPdfView(QPdfView):
         super().wheelEvent(event)
 
 
+class RetroZoomPopupDelegate(QStyledItemDelegate):
+    """Draw one selection surface, without nested native text/focus highlights.
+
+    The Retro Qt style was painting the selected row and a second highlight
+    behind its text. Draw only the simple text-only zoom rows ourselves in
+    Chicago95/Raleigh; retain Qt's native item painting in modern themes.
+    """
+
+    def __init__(self, combo):
+        super().__init__(combo)
+        self.combo = combo
+
+    def paint(self, painter, option, index):
+        owner = self.combo.window()
+        retro = bool(getattr(owner, "retro_theme", False) and
+                     getattr(owner, "retro_resources", None) and
+                     owner.effective_shell_theme() in ("dark", "light"))
+        if not retro:
+            super().paint(painter, option, index)
+            return
+        option = QStyleOptionViewItem(option)
+        option.state &= ~QStyle.StateFlag.State_HasFocus
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+        painter.save()
+        try:
+            painter.fillRect(option.rect,
+                             option.palette.highlight() if selected else option.palette.base())
+            painter.setPen((option.palette.highlightedText().color() if selected
+                            else option.palette.text().color()) if enabled else
+                           option.palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
+            painter.setFont(option.font)
+            painter.drawText(option.rect.adjusted(4, 0, -4, 0),
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                             str(index.data(Qt.ItemDataRole.DisplayRole) or ""))
+        finally:
+            painter.restore()
+
+
 class ZoomSelector(QComboBox):
     """Compact editable zoom selector used by the Nuxpad-style toolbar."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setEditable(True)
+        self.setObjectName("zoomSelector")
         self.setMinimumWidth(92)
         self.setMaximumWidth(120)
+        self.view().setItemDelegate(RetroZoomPopupDelegate(self))
         for text in (
             "Fit Width", "Fit Page", "25%", "50%", "75%", "100%",
             "125%", "150%", "200%", "300%", "400%",
         ):
             self.addItem(text)
 
+    def showPopup(self):
+        # Share palette/ownership safeguards with the shortcut selector, but
+        # keep the editable zoom field and its original Retro row delegate.
+        if not isinstance(self.view().itemDelegate(), RetroZoomPopupDelegate):
+            self.view().setItemDelegate(RetroZoomPopupDelegate(self))
+        prepare_combo_popup(self)
+        super().showPopup()
+        self.update()
+
+    def hidePopup(self):
+        super().hidePopup()
+        self.update()
+
+    def paintEvent(self, event):
+        """Reproduce Beespector 0.2.3's theme-specific raised Retro arrow bevel.
+
+        Keep Qt's original combo/arrow artwork and editable zoom field.
+        Modern appearances are entirely delegated to the existing Qt painter.
+        """
+        super().paintEvent(event)
+        owner = self.window()
+        retro = bool(getattr(owner, "retro_theme", False) and
+                     getattr(owner, "retro_resources", None))
+        theme = owner.effective_shell_theme() if retro else None
+        if theme not in ("dark", "light"):
+            return
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox, option,
+            QStyle.SubControl.SC_ComboBoxArrow, self,
+        )
+        if rect.width() < 5 or rect.height() < 5:
+            return
+        pressed = self.view().isVisible() or bool(option.state & QStyle.StateFlag.State_On)
+        face, light, shadow, dark = (
+            ("#232424", "#434444", "#111111", "#000000")
+            if theme == "dark" else
+            ("#c0c0c0", "#ffffff", "#808080", "#000000")
+        )
+        edges = ((shadow, shadow), (face, face)) if pressed else ((face, dark), (light, shadow))
+        painter = QPainter(self)
+        try:
+            for inset, (top_left, bottom_right) in enumerate(edges):
+                edge = rect.adjusted(inset, inset, -inset, -inset)
+                painter.setPen(QColor(top_left))
+                painter.drawLine(edge.bottomLeft(), edge.topLeft())
+                painter.drawLine(edge.topLeft(), edge.topRight())
+                painter.setPen(QColor(bottom_right))
+                painter.drawLine(edge.topRight(), edge.bottomRight())
+                painter.drawLine(edge.bottomRight(), edge.bottomLeft())
+        finally:
+            painter.end()
+
 
 class Portapad(QMainWindow):
     def __init__(self, initial_file=None):
         super().__init__()
+        self.setObjectName("PortapadWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        install_dialog_theme_filter()
         register_window(self)
 
         self.file_path = None
@@ -1167,22 +1305,28 @@ class Portapad(QMainWindow):
         self._status_processing_scheduled = False
         self._is_closing = False
         self.about_dialog = None
+        self.about_details_label = None
+        self.about_details_html = ""
         self.shortcuts_dialog = None
         self.icon_bindings = []
         self.config_directory, self.config_file = platform_config_locations()
         self.legacy_config_file = legacy_config_file()
-        self.appimage_theme_files = appimage_theme_resources()
-        self.appimage_theme_available = bool(self.appimage_theme_files)
+        configure_theme_root(Path(resource_path("themes", "linspectacles-dark.qss")).parent)
+        self.retro_resources = retro_theme_resources()
         requested_theme = os.environ.get(
             "PORTAPAD_APPIMAGE_THEME", os.environ.get("PORTA_APPIMAGE_THEME", "")
         ).strip().lower()
+        # The AppImage's historical --appimage-theme=system override remains
+        # available for one launch; ordinary preference choices are Dark/Light.
         self.appimage_theme_override = (
             requested_theme if requested_theme in ("dark", "light", "system") else None
         )
-
+        self._applying_shell_theme = False
+        self._shell_theme_ready = False
+        self._shell_theme_timer = QTimer(self)
+        self._shell_theme_timer.setSingleShot(True)
+        self._shell_theme_timer.timeout.connect(self._apply_queued_shell_theme)
         self.load_preferences()
-        if self.appimage_theme_available:
-            self.apply_appimage_theme(self.effective_appimage_theme(), update_actions=False)
 
         self.resize(900, 650)
         self.setMinimumSize(680, 460)
@@ -1196,6 +1340,8 @@ class Portapad(QMainWindow):
         self.build_ui()
         self.bind_shortcuts()
         self.apply_preferences()
+        self.apply_shell_theme()
+        self._shell_theme_ready = True
         self.update_title()
         self.update_document_controls()
 
@@ -1215,6 +1361,8 @@ class Portapad(QMainWindow):
             "show_contents": False,
             "contents_width": 280,
             "appimage_theme": "dark",
+            "application_theme": "dark",
+            "retro_theme": False,
         }
 
     @classmethod
@@ -1229,7 +1377,9 @@ class Portapad(QMainWindow):
         layout_mode = data.get("layout_mode")
         if isinstance(layout_mode, int) and not isinstance(layout_mode, bool):
             # Preserve the old toolbar edge when migrating legacy saved layouts.
-            if layout_mode in (1, 3):
+            if layout_mode == 0:
+                preferences["layout_mode"] = 0
+            elif layout_mode in (1, 3):
                 preferences["layout_mode"] = 1
             elif layout_mode in (2, 4):
                 preferences["layout_mode"] = 2
@@ -1246,9 +1396,11 @@ class Portapad(QMainWindow):
         contents_width = data.get("contents_width")
         if isinstance(contents_width, int) and not isinstance(contents_width, bool):
             preferences["contents_width"] = max(180, min(1200, contents_width))
-        saved_theme = str(data.get("appimage_theme", "dark")).lower()
+        saved_theme = str(data.get("application_theme", data.get("appimage_theme", "dark"))).lower()
         if saved_theme in ("dark", "light"):
-            preferences["appimage_theme"] = saved_theme
+            preferences["appimage_theme"] = saved_theme  # backward compatible key
+            preferences["application_theme"] = saved_theme
+        preferences["retro_theme"] = data.get("retro_theme") is True
         return preferences
 
     @staticmethod
@@ -1274,7 +1426,9 @@ class Portapad(QMainWindow):
             "default_zoom": self.default_zoom,
             "show_contents": self.show_contents,
             "contents_width": self.contents_width,
-            "appimage_theme": self.appimage_theme,
+            "appimage_theme": self.application_theme,
+            "application_theme": self.application_theme,
+            "retro_theme": self.retro_theme,
         }
 
     def load_preferences(self):
@@ -1436,6 +1590,7 @@ class Portapad(QMainWindow):
         self.page_controls_layout.addWidget(self.previous_page_button)
 
         self.page_selector = QSpinBox(self.page_controls)
+        self.page_selector.setObjectName("pageSelector")
         self.page_selector.setRange(1, 1)
         self.page_selector.setPrefix("Page ")
         self.page_selector.setSuffix(" / 0")
@@ -1490,6 +1645,7 @@ class Portapad(QMainWindow):
         contents_header_layout.addStretch(1)
         self.contents_close_button = QToolButton(contents_header)
         self.contents_close_button.setText("×")
+        self.contents_close_button.setIconSize(QSize(16, 16))
         self.contents_close_button.setToolTip("Hide Contents")
         self.contents_close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.contents_close_button.clicked.connect(lambda: self.set_contents_visible(False))
@@ -1551,7 +1707,7 @@ class Portapad(QMainWindow):
 
         # Match Nuxpad and Pytshpad: menu buttons do not show a secondary
         # dropdown triangle because the whole button already opens its menu.
-        self.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0px; }")
+        # Shell themes own the menu-indicator rule; keep native styling otherwise.
 
     @staticmethod
     def tint_icon(icon, colour):
@@ -1572,12 +1728,18 @@ class Portapad(QMainWindow):
         return tinted_icon if not tinted_icon.isNull() else icon
 
     def portable_icon(self, theme_name, fallback):
+        if self.retro_theme and self.retro_resources and self.effective_shell_theme() in ("dark", "light"):
+            folder = "raleigh-dark" if self.effective_shell_theme() == "dark" else "chicago95"
+            asset = Path(resource_path("themes", folder, "toolbar-icons", f"{theme_name}.png"))
+            if asset.is_file():
+                return QIcon(str(asset))
         icon = QIcon.fromTheme(theme_name)
         if icon.isNull():
             icon = self.style().standardIcon(fallback)
-        if self.appimage_theme_available:
-            if self.effective_appimage_theme() == "dark":
-                return self.tint_icon(icon, QColor("#eff0f1"))
+        theme = self.effective_shell_theme()
+        if theme == "dark":
+            return self.tint_icon(icon, QColor("#eff0f1"))
+        if theme == "light":
             return self.tint_icon(icon, QColor("#232629"))
         return icon
 
@@ -1591,6 +1753,23 @@ class Portapad(QMainWindow):
                 target.setIcon(self.portable_icon(theme_name, fallback))
             except RuntimeError:
                 pass
+        retro = bool(self.retro_theme and self.retro_resources and self.effective_shell_theme() in ("dark", "light"))
+        if retro:
+            folder = "raleigh-dark" if self.effective_shell_theme() == "dark" else "chicago95"
+            close_asset = Path(resource_path("themes", folder, "toolbar-icons", "close.png"))
+            if close_asset.is_file():
+                self.contents_close_button.setText("")
+                self.contents_close_button.setIcon(QIcon(str(close_asset)))
+        else:
+            self.contents_close_button.setIcon(QIcon())
+            self.contents_close_button.setText("×")
+        # Keep every main toolbar control at 32 px, including menu/Contents
+        # buttons as well as zoom/page controls, across all four shell themes.
+        # The independent Contents sidebar Close button is intentionally excluded.
+        for widget in (*self.menu_buttons, self.contents_button,
+                       self.zoom_out_button, self.zoom_selector, self.zoom_in_button,
+                       self.previous_page_button, self.page_selector, self.next_page_button):
+            widget.setFixedHeight(32)
 
     def add_menu_action(self, menu, label, callback, shortcut=None, checkable=False):
         """Add a text-only menu action; Portapad deliberately uses no menu icons."""
@@ -1607,56 +1786,13 @@ class Portapad(QMainWindow):
         self.file_menu = menu
         self.app_menu_bar.addMenu(menu)
 
-        # Match the Nuxpad/Pytshpad ordering requested for Portapad: closing
-        # the current document precedes opening another document.
+        # Open, Close Document and Join PDFs form one uninterrupted group.
+        self.open_action = self.add_menu_action(menu, "Open…", self.open_file, QKeySequence("Ctrl+O"))
         self.close_document_action = self.add_menu_action(
-            menu, "Close Document", self.close_document, QKeySequence("Ctrl+N")
+            menu, "Close Document", self.close_document, QKeySequence("Ctrl+W")
         )
-        self.add_menu_action(menu, "Open…", self.open_file, QKeySequence("Ctrl+O"))
-        menu.addSeparator()
-
-        self.properties_action = self.add_menu_action(
-            menu, "Properties", self.show_document_properties, QKeySequence("Alt+Return")
-        )
-
-        # Match Pytshpad's compact filesystem-action grouping.
-        self.more_actions_menu = menu.addMenu("More Actions")
-        self.external_action = self.add_menu_action(
-            self.more_actions_menu,
-            "Open Externally",
-            self.open_externally,
-            QKeySequence("Ctrl+E"),
-        )
-        self.more_actions_menu.addSeparator()
-        self.rename_action = self.add_menu_action(
-            self.more_actions_menu,
-            "Rename…",
-            self.rename_current_file,
-            QKeySequence("Ctrl+R"),
-        )
-        self.delete_action = self.add_menu_action(
-            self.more_actions_menu,
-            "Delete File",
-            self.delete_current_file,
-            QKeySequence("Ctrl+Delete"),
-        )
-        self.more_actions_menu.addSeparator()
-        self.duplicate_action = self.add_menu_action(
-            self.more_actions_menu,
-            "Duplicate File",
-            self.duplicate_current_file,
-            QKeySequence("Ctrl+D"),
-        )
-        self.folder_action = self.add_menu_action(
-            self.more_actions_menu,
-            "Open Containing Folder",
-            self.open_containing_folder,
-            QKeySequence("Ctrl+F"),
-        )
-
-        # PDF joining is optional for source-portable users and self-contained
-        # in packaged builds. --disable-pdf-join hides it entirely for this run.
-        menu.addSeparator()
+        # PDF joining is optional for source-portable users.
+        # --disable-pdf-join hides it entirely for this run.
         self.join_pdfs_action = self.add_menu_action(
             menu,
             "Join PDFs…",
@@ -1664,6 +1800,37 @@ class Portapad(QMainWindow):
             QKeySequence("Ctrl+J"),
         )
         self.join_pdfs_action.setVisible(not PDF_JOIN_DISABLED)
+        menu.addSeparator()
+
+        # Match MaqaronyPad 1.2.10's More Actions ordering, preserving
+        # the existing file operation handlers.
+        self.more_actions_menu = menu.addMenu("More Actions")
+        self.duplicate_action = self.add_menu_action(
+            self.more_actions_menu, "Duplicate File",
+            self.duplicate_current_file, QKeySequence("Ctrl+D"),
+        )
+        self.rename_action = self.add_menu_action(
+            self.more_actions_menu, "Rename…",
+            self.rename_current_file, QKeySequence("F2"),
+        )
+        self.delete_action = self.add_menu_action(
+            self.more_actions_menu, "Delete File",
+            self.delete_current_file,
+        )
+        self.more_actions_menu.addSeparator()
+        self.external_action = self.add_menu_action(
+            self.more_actions_menu, "Open Externally",
+            self.open_externally, QKeySequence("Ctrl+E"),
+        )
+        self.folder_action = self.add_menu_action(
+            self.more_actions_menu, "Open Containing Folder",
+            self.open_containing_folder, QKeySequence("Ctrl+F"),
+        )
+        self.more_actions_menu.addSeparator()
+        self.properties_action = self.add_menu_action(
+            self.more_actions_menu, "Properties",
+            self.show_document_properties, QKeySequence("F4"),
+        )
 
         # Printing is deliberately kept outside More Actions and separated
         # from it, matching the requested File-menu structure.
@@ -1672,16 +1839,23 @@ class Portapad(QMainWindow):
             menu, "Print…", self.print_document, QKeySequence("Ctrl+P")
         )
         menu.addSeparator()
-        self.add_menu_action(menu, "New Window", self.new_window, QKeySequence("Ctrl+Shift+N"))
-        self.add_menu_action(menu, "Exit", self.close, QKeySequence("Ctrl+Q"))
+        self.new_window_action = self.add_menu_action(menu, "New Window", self.new_window, QKeySequence("Ctrl+Shift+N"))
+        self.exit_action = self.add_menu_action(menu, "Exit", self.close, QKeySequence("Ctrl+Q"))
 
     def make_navigation_menu(self):
         menu = QMenu("&Navigate", self)
         self.navigation_menu = menu
         self.app_menu_bar.addMenu(menu)
 
-        # Navigation history comes first; page movement follows as a separate
-        # group so Back/Forward are not confused with Previous/Next Page.
+        # Page movement precedes Back/Forward history; direct navigation is last.
+        # The unmodified arrow keys belong to the PDF view while it has focus.
+        self.previous_page_action = self.add_menu_action(
+            menu, "Previous Page\tLeft Arrow", self.previous_page
+        )
+        self.next_page_action = self.add_menu_action(
+            menu, "Next Page\tRight Arrow", self.next_page
+        )
+        menu.addSeparator()
         self.back_action = self.add_menu_action(
             menu, "Back", self.go_back, QKeySequence("Alt+Left")
         )
@@ -1691,22 +1865,18 @@ class Portapad(QMainWindow):
         self.back_action.setEnabled(False)
         self.forward_action.setEnabled(False)
         menu.addSeparator()
-        # Keep page navigation explicitly English in the menu. The actual unmodified
-        # arrow keys are handled by the PDF view while it has focus, so they do not
-        # interfere with ordinary page-view interaction.
-        self.previous_page_action = self.add_menu_action(
-            menu, "Previous Page\tLeft Arrow", self.previous_page
-        )
-        self.next_page_action = self.add_menu_action(
-            menu, "Next Page\tRight Arrow", self.next_page
-        )
-        menu.addSeparator()
-        self.add_menu_action(menu, "Go To Page…\tG", self.go_to_page)
+        self.goto_page_action = self.add_menu_action(menu, "Go To Page…\tG", self.go_to_page)
 
     def make_view_menu(self):
         menu = QMenu("&View", self)
         self.view_menu = menu
         self.app_menu_bar.addMenu(menu)
+
+        self.contents_action = QAction("Contents", self, checkable=True)
+        self.contents_action.setText("Contents\tC")  # Hint only: C belongs to PDF viewer.
+        self.contents_action.setIconVisibleInMenu(False)
+        self.contents_action.triggered.connect(self.set_contents_visible)
+        menu.addAction(self.contents_action)
 
         self.status_bar_action = QAction("Status Bar", self, checkable=True)
         self.status_bar_action.setIconVisibleInMenu(False)
@@ -1714,18 +1884,12 @@ class Portapad(QMainWindow):
         menu.addAction(self.status_bar_action)
         menu.addSeparator()
 
-        self.contents_action = QAction("Contents", self, checkable=True)
-        self.contents_action.setIconVisibleInMenu(False)
-        self.contents_action.triggered.connect(self.set_contents_visible)
-        menu.addAction(self.contents_action)
+        self.zoom_in_action = self.add_menu_action(menu, "Zoom In", self.zoom_in, QKeySequence("Ctrl+="))
+        self.zoom_out_action = self.add_menu_action(menu, "Zoom Out", self.zoom_out, QKeySequence("Ctrl+-"))
+        self.actual_size_action = self.add_menu_action(menu, "Actual Size", self.actual_size, QKeySequence("Ctrl+0"))
         menu.addSeparator()
-
-        self.add_menu_action(menu, "Zoom In", self.zoom_in, QKeySequence("Ctrl+="))
-        self.add_menu_action(menu, "Zoom Out", self.zoom_out, QKeySequence("Ctrl+-"))
-        self.add_menu_action(menu, "Actual Size", self.actual_size, QKeySequence("Ctrl+0"))
-        menu.addSeparator()
-        self.add_menu_action(menu, "Fit Width\tW", self.fit_width)
-        self.add_menu_action(menu, "Fit Page\tP", self.fit_page)
+        self.fit_width_action = self.add_menu_action(menu, "Fit Width\tW", self.fit_width)
+        self.fit_page_action = self.add_menu_action(menu, "Fit Page\tP", self.fit_page)
         menu.addSeparator()
 
         self.app_menu_action = QAction("Menu Only", self, checkable=True)
@@ -1733,24 +1897,42 @@ class Portapad(QMainWindow):
         self.app_menu_action.triggered.connect(self.toggle_menu_style)
         menu.addAction(self.app_menu_action)
 
-        layout_menu = menu.addMenu("Layout")
+        toolbar_menu = menu.addMenu("Toolbar")
         self.layout_group = QActionGroup(self)
         self.layout_group.setExclusive(True)
         self.layout_actions = {}
-        for mode, label in {
-            1: "Toolbar — Top",
-            2: "Toolbar — Bottom",
-        }.items():
+        for mode, label in ((1, "Top"), (2, "Bottom"), (0, "Disabled")):
             action = QAction(label, self, checkable=True)
             action.setIconVisibleInMenu(False)
             action.triggered.connect(
                 lambda _checked=False, selected=mode: self.set_layout_mode(selected)
             )
             self.layout_group.addAction(action)
-            layout_menu.addAction(action)
+            toolbar_menu.addAction(action)
             self.layout_actions[mode] = action
 
-        drag_drop_menu = menu.addMenu("App Drag and Drop")
+        menu.addSeparator()
+        theme_menu = menu.addMenu("App Theme")
+        self.theme_group = QActionGroup(self)
+        self.theme_group.setExclusive(True)
+        self.theme_actions = {}
+        for selected, label in (("dark", "Dark"), ("light", "Light")):
+            action = QAction(label, self, checkable=True)
+            action.setIconVisibleInMenu(False)
+            action.triggered.connect(
+                lambda _checked=False, value=selected: self.set_application_theme(value)
+            )
+            self.theme_group.addAction(action)
+            theme_menu.addAction(action)
+            self.theme_actions[selected] = action
+        theme_menu.addSeparator()
+        self.retro_theme_action = QAction("Chicago95/Raleigh", self, checkable=True)
+        self.retro_theme_action.setIconVisibleInMenu(False)
+        self.retro_theme_action.setEnabled(bool(self.retro_resources))
+        self.retro_theme_action.triggered.connect(self.set_retro_theme)
+        theme_menu.addAction(self.retro_theme_action)
+
+        drag_drop_menu = menu.addMenu("App Drag-and-Drop")
         self.behaviour_group = QActionGroup(self)
         self.behaviour_group.setExclusive(True)
         self.drop_behaviour_actions = {}
@@ -1767,22 +1949,17 @@ class Portapad(QMainWindow):
             drag_drop_menu.addAction(action)
             self.drop_behaviour_actions[mode] = action
 
-        self.appimage_dark_mode_action = None
-        if self.appimage_theme_available:
-            menu.addSeparator()
-            self.appimage_dark_mode_action = QAction("Dark Mode", self, checkable=True)
-            self.appimage_dark_mode_action.setIconVisibleInMenu(False)
-            self.appimage_dark_mode_action.triggered.connect(self.toggle_appimage_dark_mode)
-            menu.addAction(self.appimage_dark_mode_action)
-
     def make_help_menu(self):
         menu = QMenu("&Help", self)
         self.help_menu = menu
         self.app_menu_bar.addMenu(menu)
-        self.add_menu_action(
+        self.documentation_action = self.add_menu_action(
             menu, "Documentation", self.open_documentation, QKeySequence("F1")
         )
-        self.add_menu_action(menu, "Keyboard Shortcuts", self.show_keyboard_shortcuts_dialog)
+        self.keyboard_shortcuts_action = self.add_menu_action(
+            menu, "Keyboard Shortcuts", self.show_keyboard_shortcuts_dialog,
+            QKeySequence("Ctrl+Shift+/"),
+        )
         menu.addSeparator()
         self.add_menu_action(menu, "GitHub Repository", self.open_github_repository)
         self.add_menu_action(menu, "Report an Issue", self.report_an_issue)
@@ -1795,6 +1972,7 @@ class Portapad(QMainWindow):
         self.view_shortcuts = []
         for sequence, callback in (
             ("G", self.go_to_page),
+            ("C", lambda: self.set_contents_visible(not self.show_contents)),
             ("P", self.fit_page),
             ("W", self.fit_width),
         ):
@@ -1806,9 +1984,8 @@ class Portapad(QMainWindow):
     def apply_preferences(self):
         self.status_bar_action.setChecked(self.show_status_bar)
         self.contents_action.setChecked(self.show_contents)
-        self.app_menu_action.setChecked(self.use_app_menu)
-        if self.appimage_dark_mode_action is not None:
-            self.appimage_dark_mode_action.setChecked(self.effective_appimage_theme() == "dark")
+        self.app_menu_action.setChecked(self.use_app_menu if self.layout_mode != 0 else True)
+        self.sync_theme_actions()
         for mode, action in self.layout_actions.items():
             action.setChecked(mode == self.layout_mode)
         for mode, action in self.drop_behaviour_actions.items():
@@ -1824,47 +2001,89 @@ class Portapad(QMainWindow):
         else:
             self.fit_width(persist=False)
 
-    def effective_appimage_theme(self):
-        return self.appimage_theme_override or self.appimage_theme
+    def effective_shell_theme(self):
+        if self.appimage_theme_override == "system":
+            return None
+        return self.appimage_theme_override or self.application_theme
 
-    def apply_appimage_theme(self, theme, update_actions=True):
-        if not self.appimage_theme_available:
-            return
-        application = QApplication.instance()
-        if application is None:
-            return
-        if theme == "system":
-            application.setStyleSheet("")
-        else:
-            stylesheet_path = self.appimage_theme_files.get(theme)
-            if not stylesheet_path:
-                return
-            try:
-                stylesheet = Path(stylesheet_path).read_text(encoding="utf-8")
-            except OSError:
-                return
-            fusion_style = QStyleFactory.create("Fusion")
-            if fusion_style is not None:
-                application.setStyle(fusion_style)
-            application.setStyleSheet(stylesheet)
-        if update_actions:
-            for window in tuple(OPEN_WINDOWS):
-                action = getattr(window, "appimage_dark_mode_action", None)
-                if action is not None:
-                    action.blockSignals(True)
-                    action.setChecked(theme == "dark")
-                    action.blockSignals(False)
-                window.refresh_portable_icons()
+    def sync_theme_actions(self):
+        for theme, action in self.theme_actions.items():
+            action.blockSignals(True)
+            action.setChecked(theme == (self.effective_shell_theme() or self.application_theme))
+            action.blockSignals(False)
+        self.retro_theme_action.blockSignals(True)
+        self.retro_theme_action.setChecked(self.retro_theme and bool(self.retro_resources))
+        self.retro_theme_action.blockSignals(False)
 
-    def toggle_appimage_dark_mode(self, checked):
-        selected = "dark" if checked else "light"
+    def apply_shell_theme(self):
+        if self._is_closing or self._applying_shell_theme:
+            return
+        self._applying_shell_theme = True
+        try:
+            selected = self.effective_shell_theme()
+            self.setProperty("portapadShellTheme", selected or "system")
+            if selected is None:
+                restore_original_window_appearance(self)
+            elif self.retro_theme and self.retro_resources:
+                apply_retro_theme(self, selected, self.retro_resources)
+            else:
+                apply_linspectacles_theme(self, selected)
+            # The PDF renderer's authored pages remain untouched by the shell QSS.
+            # Refresh retained dialogs; future dialogs inherit the theme on Show.
+            for dialog in self.findChildren(QDialog):
+                apply_dialog_appearance(dialog, self)
+            self.sync_theme_actions()
+            self.refresh_portable_icons()
+            self.update_about_attribution_colours()
+        finally:
+            self._applying_shell_theme = False
+
+    def _apply_queued_shell_theme(self):
+        if self._is_closing:
+            return
+        if QApplication.activePopupWidget() is not None:
+            self._shell_theme_timer.start(20)
+            return
+        self.apply_shell_theme()
+
+    def _queue_host_appearance_refresh(self):
+        if (getattr(self, "_shell_theme_ready", False)
+                and not getattr(self, "_applying_shell_theme", True)
+                and not getattr(self, "_is_closing", True)):
+            self._shell_theme_timer.start(0)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange,
+                            QEvent.Type.FontChange, QEvent.Type.ApplicationPaletteChange,
+                            QEvent.Type.ApplicationFontChange):
+            self._queue_host_appearance_refresh()
+
+    def set_application_theme(self, selected):
+        if selected not in ("dark", "light"):
+            return
         os.environ.pop("PORTAPAD_APPIMAGE_THEME", None)
         os.environ.pop("PORTA_APPIMAGE_THEME", None)
         for window in tuple(OPEN_WINDOWS):
+            if window._is_closing:
+                continue
+            window.application_theme = selected
             window.appimage_theme = selected
             window.appimage_theme_override = None
-        self.apply_appimage_theme(selected)
-        self.save_preferences({"appimage_theme": selected})
+            window.sync_theme_actions()
+            window._shell_theme_timer.start(0)
+        self.save_preferences({"application_theme": selected, "appimage_theme": selected})
+
+    def set_retro_theme(self, checked):
+        if not self.retro_resources:
+            return
+        for window in tuple(OPEN_WINDOWS):
+            if window._is_closing:
+                continue
+            window.retro_theme = bool(checked)
+            window.sync_theme_actions()
+            window._shell_theme_timer.start(0)
+        self.save_preferences({"retro_theme": bool(checked)})
 
     def toggle_menu_style(self, checked):
         self.use_app_menu = bool(checked)
@@ -1872,8 +2091,10 @@ class Portapad(QMainWindow):
         self.save_preferences({"use_app_menu": self.use_app_menu})
 
     def apply_menu_style(self):
-        self.app_menu_bar.setVisible(self.use_app_menu)
-        self.menu_buttons_container.setVisible(not self.use_app_menu)
+        self.app_menu_bar.setVisible(self.use_app_menu or self.layout_mode == 0)
+        self.app_menu_action.setEnabled(self.layout_mode != 0)
+        self.app_menu_action.setChecked(self.use_app_menu or self.layout_mode == 0)
+        self.menu_buttons_container.setVisible(not self.use_app_menu and self.layout_mode != 0)
 
     def toggle_status_bar(self, checked):
         self.show_status_bar = bool(checked)
@@ -2004,7 +2225,7 @@ class Portapad(QMainWindow):
         )
 
     def set_layout_mode(self, mode):
-        if mode not in (1, 2):
+        if mode not in (0, 1, 2):
             return
         self.layout_mode = mode
         for key, action in self.layout_actions.items():
@@ -2023,6 +2244,8 @@ class Portapad(QMainWindow):
         else:
             self.main_layout.addWidget(self.toolbar)
             self.main_layout.addWidget(self.reader_splitter, 1)
+        self.toolbar.setVisible(self.layout_mode != 0)
+        self.apply_menu_style()  # Disabled must never hide the only way to restore the toolbar.
 
     # ---------- Optional PDF joining ----------
     def show_join_pdfs_dialog(self, initial_paths=None, preload_current=True):
@@ -2617,7 +2840,7 @@ class Portapad(QMainWindow):
         if not confirm_message(
             self,
             "Delete PDF",
-            f"Permanently delete {name}?\n\nThis action cannot be undone by Portapad.",
+            f"Permanently delete {name}?\n\nThis action cannot be undone by PortaPad.",
         ):
             return
         self.document.close()
@@ -2692,56 +2915,33 @@ class Portapad(QMainWindow):
         self.open_external_url(GITHUB_URL)
 
     def documentation_path(self):
-        """Locate the bundled README in source, portable, frozen, or AppImage mode."""
-        script_path = Path(__file__).resolve()
-        candidates = [
-            script_path.parent / "README.md",
-            script_path.parents[1] / "README.md",  # former source/ layout fallback
-        ]
-        frozen_root = getattr(sys, "_MEIPASS", "")
-        if frozen_root:
-            candidates.append(Path(frozen_root) / "README.md")
-        if getattr(sys, "frozen", False):
-            executable_dir = Path(sys.executable).resolve().parent
-            candidates.extend((
-                executable_dir / "README.md",
-                executable_dir / "_internal" / "README.md",
-            ))
+        """Locate the bundled PDF, independently of the working directory."""
+        documentation = Path(resource_path("docs", "Portapad-Documentation.pdf"))
+        if documentation.is_file():
+            return documentation
         appdir = os.environ.get("APPDIR", "").strip()
         if appdir:
-            candidates.append(
-                Path(appdir) / "usr" / "share" / "doc" / APP_ID / "README.md"
-            )
-        seen = set()
-        for candidate in candidates:
-            try:
-                candidate = candidate.expanduser().resolve()
-            except OSError:
-                continue
-            if candidate in seen:
-                continue
-            seen.add(candidate)
-            if candidate.is_file():
-                return candidate
+            installed = Path(appdir) / "usr" / "share" / "doc" / APP_ID / "Portapad-Documentation.pdf"
+            if installed.is_file():
+                return installed
         return None
 
     def open_documentation(self):
-        readme = self.documentation_path()
-        if readme is None:
+        """Display the bundled documentation PDF in an independent Portapad window."""
+        documentation = self.documentation_path()
+        if documentation is None:
             show_message(
                 self,
                 QMessageBox.Icon.Information,
                 "Documentation",
-                "The bundled README.md documentation could not be found.",
+                "The bundled PortaPad documentation PDF could not be found.",
             )
             return False
-        if not open_with_host_application(str(readme)):
-            show_message(
-                self,
-                QMessageBox.Icon.Warning,
-                "Documentation",
-                "The operating system could not open README.md.",
-            )
+        # Reuse the existing New Window path and its ordinary PDF safeguards;
+        # the originating window and its document are never replaced.
+        window = self.new_window(str(documentation))
+        if window.file_path != os.path.abspath(str(documentation)):
+            window.close()
             return False
         return True
 
@@ -2751,36 +2951,58 @@ class Portapad(QMainWindow):
     def show_document_properties(self):
         if not self.file_path or self.document.status() != QPdfDocument.Status.Ready:
             return
+        # MaqaronyPad 1.2.10's two-group read-only Properties presentation.
         dialog = QDialog(self)
         dialog.setWindowTitle(app_dialog_title("Properties"))
-        dialog.setMinimumWidth(460)
-        layout = QFormLayout(dialog)
+        dialog.setWindowIcon(self.windowIcon())
+        dialog.setMinimumWidth(640)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(12)
 
+        def add_group(title, rows):
+            box = QGroupBox(title, dialog)
+            form = QFormLayout(box)
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            for label, value in rows:
+                # Preserve Portapad's bounded, non-HTML metadata display.
+                text = bounded_plain_text(value).replace("\r", " ").replace("\n", " ")
+                field = QLineEdit(text if text else "—", box)
+                field.setReadOnly(True)
+                field.setCursorPosition(0)
+                form.addRow(label, field)
+            layout.addWidget(box)
+
+        path = Path(self.file_path)
         try:
-            file_size = os.stat(self.file_path).st_size
+            stat_result = path.stat()
+            size = f"{stat_result.st_size:,} bytes"
+            modified = datetime.fromtimestamp(stat_result.st_mtime).astimezone().strftime(
+                "%Y-%m-%d %H:%M:%S %Z"
+            )
+            permissions = oct(stat_result.st_mode & 0o777)
         except OSError:
-            file_size = None
+            size = modified = permissions = "Unavailable"
 
-        fields = (
-            ("File", self.file_path),
-            ("Size", f"{file_size:,} bytes" if file_size is not None else "Unavailable"),
+        add_group("File", (
+            ("Name", path.name),
+            ("Location", str(path.parent)),
+            ("Full path", str(path)),
+            ("Size", size),
+            ("Modified", modified),
+            ("Permissions", permissions),
+        ))
+        add_group("Document", (
             ("Pages", f"{self.document.pageCount():,}"),
             ("Title", self.document.metaData(QPdfDocument.MetaDataField.Title)),
             ("Author", self.document.metaData(QPdfDocument.MetaDataField.Author)),
             ("Subject", self.document.metaData(QPdfDocument.MetaDataField.Subject)),
             ("Creator", self.document.metaData(QPdfDocument.MetaDataField.Creator)),
             ("Producer", self.document.metaData(QPdfDocument.MetaDataField.Producer)),
-        )
-        for label, value in fields:
-            text = bounded_plain_text(value) if value else "—"
-            value_label = QLabel(text, dialog)
-            value_label.setTextFormat(Qt.TextFormat.PlainText)
-            value_label.setWordWrap(True)
-            value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            layout.addRow(f"{label}:", value_label)
+        ))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, parent=dialog)
         buttons.accepted.connect(dialog.accept)
-        layout.addRow(buttons)
+        layout.addWidget(buttons)
         dialog.exec()
 
     # ---------- Printing ----------
@@ -2929,117 +3151,62 @@ class Portapad(QMainWindow):
     # ---------- Dialogs and status ----------
     def show_keyboard_shortcuts_dialog(self):
         if self.shortcuts_dialog is not None:
-            self.shortcuts_dialog.show()
-            self.shortcuts_dialog.raise_()
-            self.shortcuts_dialog.activateWindow()
+            dialog = self.shortcuts_dialog
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+            dialog.search.setFocus(Qt.FocusReason.ShortcutFocusReason)
             return
 
-        dialog = QDialog(self)
-        dialog.setWindowTitle(app_dialog_title("Keyboard Shortcuts"))
-        dialog.setWindowIcon(self.windowIcon())
-        dialog.setModal(False)
-        dialog.setMinimumWidth(980)
-
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(18, 16, 18, 14)
-        layout.setSpacing(12)
-        columns = QHBoxLayout()
-        columns.setSpacing(22)
-        layout.addLayout(columns)
-
-        left_column = QVBoxLayout()
-        middle_column = QVBoxLayout()
-        right_column = QVBoxLayout()
-        for column in (left_column, middle_column, right_column):
-            column.setSpacing(12)
-            columns.addLayout(column, 1)
-
-        def add_section(column, title, entries):
-            heading = QLabel(f"<b>{html.escape(title)}</b>", dialog)
-            heading.setTextFormat(Qt.TextFormat.RichText)
-            column.addWidget(heading)
-            table = QFormLayout()
-            table.setHorizontalSpacing(18)
-            table.setVerticalSpacing(5)
-            table.setFieldGrowthPolicy(
-                QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
-            )
-            for action_name, shortcut in entries:
-                action_label = QLabel(action_name, dialog)
-                shortcut_label = QLabel(shortcut, dialog)
-                shortcut_label.setAlignment(
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                )
-                table.addRow(action_label, shortcut_label)
-            column.addLayout(table)
-
-        add_section(
-            left_column,
-            "Application and Files",
-            (
-                ("Close Document", "Ctrl+N"),
-                ("Open PDF", "Ctrl+O"),
-                ("Join PDFs", "Ctrl+J"),
-                ("Print", "Ctrl+P"),
-                ("New Window", "Ctrl+Shift+N"),
-                ("Documentation", "F1"),
-                ("Exit", "Ctrl+Q"),
-            ),
-        )
-        add_section(
-            left_column,
-            "More Actions",
-            (
-                ("Open Externally", "Ctrl+E"),
-                ("Rename", "Ctrl+R"),
-                ("Delete File", "Ctrl+Delete"),
-                ("Duplicate File", "Ctrl+D"),
-                ("Open Containing Folder", "Ctrl+F"),
-            ),
-        )
-        left_column.addStretch(1)
-
-        add_section(
-            middle_column,
-            "Navigation",
-            (
-                ("Previous Page", "Left Arrow"),
-                ("Next Page", "Right Arrow"),
-                ("Go To Page", "G"),
-                ("Back", "Alt+Left"),
-                ("Forward", "Alt+Right"),
-            ),
-        )
-        middle_column.addStretch(1)
-
-        add_section(
-            right_column,
-            "View",
-            (
-                ("Zoom In", "Ctrl+="),
-                ("Zoom Out", "Ctrl+-"),
-                ("Actual Size", "Ctrl+0"),
-                ("Fit Page", "P"),
-                ("Fit Width", "W"),
-            ),
-        )
-        add_section(
-            right_column,
-            "Mouse",
-            (
-                ("Zoom", "Ctrl+mouse wheel"),
-            ),
-        )
-        right_column.addStretch(1)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dialog)
-        buttons.rejected.connect(dialog.close)
-        layout.addWidget(buttons)
-        dialog.finished.connect(
-            lambda _result: setattr(self, "shortcuts_dialog", None)
-        )
+        groups = [
+            ("File", [
+                ("Open PDF", self.open_action),
+                ("Close Document", self.close_document_action),
+                ("Join PDFs", self.join_pdfs_action),
+                ("Duplicate File", self.duplicate_action),
+                ("Rename", self.rename_action),
+                ("Delete File", self.delete_action),
+                ("Open Externally", self.external_action),
+                ("Open Containing Folder", self.folder_action),
+                ("Properties", self.properties_action),
+                ("Print", self.print_action),
+                ("New Window", self.new_window_action),
+                ("Exit", self.exit_action),
+            ]),
+            ("Navigate", [
+                ("Previous Page", QKeySequence("Left")),
+                ("Next Page", QKeySequence("Right")),
+                ("Back", self.back_action),
+                ("Forward", self.forward_action),
+                ("Go To Page", QKeySequence("G")),
+            ]),
+            ("View", [
+                ("Contents", QKeySequence("C")),
+                ("Zoom In", self.zoom_in_action),
+                ("Zoom Out", self.zoom_out_action),
+                ("Actual Size", self.actual_size_action),
+                ("Fit Width", QKeySequence("W")),
+                ("Fit Page", QKeySequence("P")),
+            ]),
+            ("Help", [
+                ("Documentation", self.documentation_action),
+                ("Keyboard Shortcuts", self.keyboard_shortcuts_action),
+            ]),
+        ]
+        dialog = KeyboardShortcutsDialog(groups, self)
+        dialog.finished.connect(lambda _result: setattr(self, "shortcuts_dialog", None))
         self.shortcuts_dialog = dialog
         dialog.show()
+        dialog.search.setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+    def update_about_attribution_colours(self):
+        if self.about_details_label is None:
+            return
+        selected = self.effective_shell_theme()
+        colour = ("#7777ff" if selected == "dark" else "#0000ff") if self.retro_theme else ("#9cdcfe" if selected == "dark" else "#0b64a0")
+        self.about_details_label.setText(
+            self.about_details_html.replace("<a href=", f"<a style='color:{colour}' href=")
+        )
 
     def show_about_dialog(self):
         if self.about_dialog is not None:
@@ -3104,11 +3271,13 @@ class Portapad(QMainWindow):
         details = QLabel(
             f"<a href='{GITHUB_URL}'>{GITHUB_URL}</a><br>"
             "Built with Python, PyQt6, Qt PDF, and the Nuxpad 2 interface framework.<br>"
-            f"<b>Preferences:</b> {preferences_path}<br><br>"
-            "Copyright © 2026 Bruno Machado<br>"
-            "[<a href='https://github.com/brunonlinespace/'>"
-            "https://github.com/brunonlinespace/</a>]<br>"
-            "Licensed under the GNU General Public License v3 or later.",
+            f"<b>Configuration:</b> {preferences_path}<br><br>"
+            "Copyright © 2026 Bruno Machado ("
+            "<a href='https://github.com/brunonlinespace/'>brunonlinespace</a>)<br>"
+            "Licensed under the GNU General Public License v3 or later.<br>"
+            "Retro appearance: "
+            "<a href='https://github.com/grassmunk/chicago95'>Chicago95</a> / "
+            "<a href='https://github.com/thesquash/gtk-theme-raleigh'>Gtk-Theme-Raleigh</a>.",
             dialog,
         )
         details.setTextFormat(Qt.TextFormat.RichText)
@@ -3116,6 +3285,9 @@ class Portapad(QMainWindow):
         details.setOpenExternalLinks(False)
         details.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         details.linkActivated.connect(self.open_external_url)
+        self.about_details_label = details
+        self.about_details_html = details.text()
+        self.update_about_attribution_colours()
         layout.addWidget(details)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, parent=dialog)
@@ -3124,7 +3296,7 @@ class Portapad(QMainWindow):
             ok_button.setText("OK")
         buttons.accepted.connect(dialog.close)
         layout.addWidget(buttons)
-        dialog.finished.connect(lambda _result: setattr(self, "about_dialog", None))
+        dialog.finished.connect(lambda _result: (setattr(self, "about_dialog", None), setattr(self, "about_details_label", None)))
         self.about_dialog = dialog
         dialog.show()
 
@@ -3259,11 +3431,15 @@ class Portapad(QMainWindow):
 
     def closeEvent(self, event):
         self._is_closing = True
+        self._shell_theme_timer.stop()
         if self.shortcuts_dialog is not None:
             self.shortcuts_dialog.close()
         if self.about_dialog is not None:
             self.about_dialog.close()
         self.document.close()
+        if not any(window is not self and not getattr(window, "_is_closing", False)
+                   for window in tuple(OPEN_WINDOWS)):
+            uninstall_dialog_theme_filter()
         event.accept()
 
 
@@ -3325,11 +3501,11 @@ def main():
             for _ in range(3):
                 application.processEvents()
             if not window.isVisible():
-                raise RuntimeError("Portapad main window did not become visible")
+                raise RuntimeError("PortaPad main window did not become visible")
             if window.document is None or window.pdf_view is None:
-                raise RuntimeError("Portapad PDF widgets did not initialize")
+                raise RuntimeError("PortaPad PDF widgets did not initialize")
             if window.pdf_view.pageMode() != QPdfView.PageMode.SinglePage:
-                raise RuntimeError("Portapad 1.1.2 must start in Qt SinglePage mode")
+                raise RuntimeError("Portapad 1.1.5 must start in Qt SinglePage mode")
             window.show_contents = True
             window.apply_contents_visibility(persist=False)
             application.processEvents()
@@ -3366,7 +3542,10 @@ def main():
             f"{overflow} additional command-line file{' was' if overflow == 1 else 's were'} "
             f"not opened because one launch is limited to {MAX_BATCH_OPEN_FILES} PDFs.",
         )
-    return application.exec()
+    try:
+        return application.exec()
+    finally:
+        uninstall_dialog_theme_filter()
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
-# Portapad 1.1.2 test checklist
+# Portapad 1.1.3 test checklist
 
 ## Startup / identity
 
-- `python3 main.py --version` → `Portapad 1.1.2`.
+- `python3 main.py --version` → `Portapad 1.1.3`.
 - Start with no document, a valid PDF, an invalid PDF, an oversized file, and a password-protected PDF.
 - Failed candidate opens must leave the previously open PDF intact.
 

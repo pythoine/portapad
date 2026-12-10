@@ -20,7 +20,7 @@ def main() -> None:
 
     if not entry_point.is_file():
         raise SystemExit(
-            "Portapad's program folder is incomplete: "
+            "PortaPad's program folder is incomplete: "
             f"{entry_point} was not found. Keep main.py beside the portapad folder."
         )
 

@@ -14,7 +14,7 @@
 
 Portapad is a lightweight, read-only desktop PDF reader for Linux and Windows. It focuses on straightforward Single Page reading, native PDF Contents/bookmarks, practical navigation and zoom controls, printing, file actions, and optional PDF joining without introducing PDF editing, annotations, OCR, JavaScript execution, or an embedded browser.
 
-Current release: **1.1.2**
+Current release: **1.2.4**
 
 Repository: <https://github.com/brunonlinespace/portapad>
 
@@ -38,13 +38,13 @@ Portapad accepts regular `.pdf` files up to **512 MiB** and documents up to **10
 - **Print** through Qt's print system, including current-page and page-range handling.
 - Read-only **Properties** plus Rename, Delete, Duplicate, Open Externally, and Open Containing Folder.
 - Optional **Join PDFs** workflow with background processing, cancellation, validation, and atomic destination installation.
-- Configurable **App Drag and Drop** for the active window or a new window.
+- Configurable **App Drag-and-Drop** for the active window or a new window.
 - Momentary drag modifiers: **Shift** uses the opposite Active/New destination; **Ctrl** opens the dropped PDFs in Join PDFs.
 - **New Window** and multi-file command-line / drop workflows.
 - Native application menu or compact toolbar menu buttons through **Menu Only**.
-- Toolbar placement at the **Top** or **Bottom**.
-- Linux AppImage-only **Dark / Light** application styling.
-- Bundled documentation, Keyboard Shortcuts dialog, GitHub link, issue link, and release QA.
+- Toolbar placement at the **Top** or **Bottom**, or **Disabled** with the native menu retained.
+- **LinSpectacles Dark / Light** and **Chicago95 / Raleigh** retro application styling.
+- Bundled documentation, searchable Keyboard Shortcuts dialog, GitHub link, issue link, and release QA.
 - No PDF editing, annotations, forms editing, OCR, Search / Find, Continuous reading, JavaScript execution, or embedded browser.
 
 ## Interface
@@ -59,51 +59,54 @@ A permanent **Contents** toolbar button remains available even when Menu Only hi
 
 ### File
 
-- **Close Document**
 - **Open…**
-- **Properties**
+- **Close Document**
+- **Join PDFs…**
 - **More Actions**
-  - Open Externally
+  - Duplicate File
   - Rename…
   - Delete File
-  - Duplicate File
+  - Open Externally
   - Open Containing Folder
-- **Join PDFs…**
+  - Properties
 - **Print…**
 - **New Window**
 - **Exit**
 
 ### Navigate
 
-- **Back**
-- **Forward**
 - **Previous Page**
 - **Next Page**
+- **Back**
+- **Forward**
 - **Go To Page…**
 
 Back and Forward use Qt PDF's navigation history and remain separate from ordinary Previous / Next Page movement.
 
 ### View
 
-- **Status Bar**
 - **Contents**
+- **Status Bar**
 - **Zoom In**
 - **Zoom Out**
 - **Actual Size**
 - **Fit Width**
 - **Fit Page**
 - **Menu Only**
-- **Layout**
-  - Toolbar — Top
-  - Toolbar — Bottom
-- **App Drag and Drop**
+- **Toolbar**
+  - Top
+  - Bottom
+  - Disabled
+- **App Theme**
+  - Dark / Light
+  - Chicago95/Raleigh
+- **App Drag-and-Drop**
   - Opens on Active Window
   - Opens on New Window
-- **Dark Mode** — Linux AppImage only
 
 ### Help
 
-- **Documentation**
+- **Documentation** (`F1`) — opens the bundled PDF documentation in a separate Portapad window.
 - **Keyboard Shortcuts**
 - **GitHub Repository**
 - **Report an Issue**
@@ -143,7 +146,7 @@ Use **File → Join PDFs…** or `Ctrl+J`.
 
 Join PDFs arranges selected source PDFs and writes a new destination PDF. Source PDFs are not modified.
 
-Portable source prefers a supported optional **pypdf** backend (`>=6.10,<7`) when installed and can fall back to the host `pdfunite` command when available. Packaged AppImage and Windows builds include and test the pypdf path.
+Portable source prefers a supported optional **pypdf** backend (`>=6.10,<7`) when installed and can fall back to the host `pdfunite` command when available. The optional pypdf backend is installed separately for portable source runs.
 
 The join workflow:
 
@@ -185,7 +188,7 @@ Portapad also sanitizes its packaged Qt / Python environment before launching ho
 
 ## Drag and drop
 
-**View → App Drag and Drop** provides two persistent ordinary behaviors:
+**View → App Drag-and-Drop** provides two persistent ordinary behaviors:
 
 - **Opens on Active Window**
 - **Opens on New Window**
@@ -210,42 +213,29 @@ Print-to-file output is prepared through a destination-side temporary file and i
 
 ## Appearance
 
-Source-portable Linux and Windows builds follow the host Qt appearance.
+**View → App Theme** selects **Dark** or **Light** with an independent **Chicago95/Raleigh** toggle. The available appearances are LinSpectacles Dark/Light, Chicago95 Light and Raleigh-derived Retro Dark.
 
-The Linux AppImage additionally includes lightweight Breeze-inspired dark and light application styles. Use:
-
-**View → Dark Mode**
-
-- checked — dark AppImage theme;
-- unchecked — light AppImage theme.
-
-One-launch AppImage theme overrides are available:
-
-```bash
-./Portapad-1.1.2-x86_64.AppImage --appimage-theme=dark
-./Portapad-1.1.2-x86_64.AppImage --appimage-theme=light
-./Portapad-1.1.2-x86_64.AppImage --appimage-theme=system
-```
+The retro appearances use original Chicago95/Raleigh control artwork. The bundled theme attribution and licences are linked from the About dialog.
 
 ## Useful keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+N` | Close Document |
+| `Ctrl+W` | Close Document |
 | `Ctrl+O` | Open PDF |
 | `Ctrl+J` | Join PDFs |
 | `Ctrl+P` | Print |
 | `Ctrl+Shift+N` | New Window |
 | `Ctrl+Q` | Exit |
-| `Alt+Return` | Properties |
+| `F4` | Properties |
 | `Ctrl+E` | Open Externally |
-| `Ctrl+R` | Rename |
-| `Ctrl+Delete` | Delete File |
+| `F2` | Rename |
 | `Ctrl+D` | Duplicate File |
 | `Ctrl+F` | Open Containing Folder |
 | `Left Arrow` | Previous Page |
 | `Right Arrow` | Next Page |
 | `G` | Go To Page |
+| `C` | Contents |
 | `Alt+Left` | Back |
 | `Alt+Right` | Forward |
 | `Ctrl+=` | Zoom In |
@@ -255,6 +245,7 @@ One-launch AppImage theme overrides are available:
 | `W` | Fit Width |
 | `Ctrl+mouse wheel` | Zoom |
 | `F1` | Documentation |
+| `Ctrl+Shift+/` | Keyboard Shortcuts |
 
 The current shortcut inventory is also available from **Help → Keyboard Shortcuts**.
 
@@ -272,7 +263,7 @@ portapad/
 Core runtime requirement:
 
 - Python 3
-- PyQt6 `>=6.6,<7`
+- PyQt6 `>=6.6,<6.12`
 
 From the extracted source root:
 
@@ -300,31 +291,9 @@ python3 main.py --portapad-pdf-join-self-test
 
 `--disable-pdf-join` hides Join PDFs for that launch.
 
-## Building the Linux AppImage
+## Packaging
 
-The Fedora AppImage builder is:
-
-```bash
-bash portapad/packaging/fedora/build-appimage.sh
-```
-
-The current builder is validated for **Fedora 43 / 44** on native **x86_64** and **aarch64**. Cross-building is not supported.
-
-The builder is intentionally non-privileged. It creates an isolated Python environment, runs Portapad QA, freezes the application with the canonical PyInstaller specification, assembles the AppDir, validates desktop/AppStream and bundled Qt components, runs GUI/version/PDF-join smoke tests, and records build provenance.
-
-Formal release mode requires the configured appimagetool integrity pin documented by the builder.
-
-## Building the Windows portable package
-
-The Windows portable builder is:
-
-```powershell
-.\portapad\windows\build-windows-portable.ps1
-```
-
-It creates a self-contained **Portapad** folder under `portapad/dist/` using the same canonical PyInstaller specification as the Linux packaging path.
-
-The build runs source QA, dependency checks, the PDF-join self-test, an off-screen GUI smoke test, and a version check before reporting the portable folder as complete.
+AppImage and Windows distribution packaging is handled separately. This source archive contains no AppImage or Windows packaging builders; the source-portable launchers remain available.
 
 ## Configuration
 
@@ -340,19 +309,19 @@ Windows:
 %APPDATA%\brunonlinespace\Portapad\portapad.json
 ```
 
-Preferences include:
+Configuration includes:
 
 - Status Bar visibility;
 - Menu Only / native menu presentation;
-- toolbar Top / Bottom layout;
-- App Drag and Drop destination;
+- toolbar Top / Bottom / Disabled layout;
+- App Drag-and-Drop destination;
 - default zoom mode;
 - Contents visibility and width;
-- AppImage dark / light theme choice where available.
+- application Dark / Light and Chicago95/Raleigh appearance choices.
 
 ## Scope
 
-Portapad 1.1.2 is a **read-only Single Page PDF reader**.
+Portapad 1.2.4 is a **read-only Single Page PDF reader**.
 
 It intentionally does not provide:
 
@@ -377,8 +346,9 @@ See `portapad/LICENSE` for the complete licence text.
 
 ## Links
 
-- Portapad: <https://github.com/brunonlinespace/portapad>
-- Issues: <https://github.com/brunonlinespace/portapad/issues>
-- GitHub profile: <https://github.com/brunonlinespace/>
+- PortaPad: <https://github.com/pythoine/portapad>
+- Issues: <https://github.com/pythoine/portapad/issues>
+- Suite Pythoine: <https://github.com/pythoine/suite>
+- Publisher: <https://github.com/brunonlinespace/>
 
 Copyright © 2026 Bruno Machado.

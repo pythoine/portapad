@@ -38,6 +38,11 @@ class PdfJoinCancelled(PdfJoinError):
     pass
 
 
+class PdfJoinInstallError(PdfJoinError):
+    """Installation failed; the already verified temporary PDF may be recovered."""
+    pass
+
+
 def _normal(path: str) -> str:
     return os.path.normcase(os.path.abspath(os.path.expanduser(os.fspath(path))))
 
@@ -78,7 +83,7 @@ def pypdf_status() -> dict:
     reason = None
     if not supported:
         reason = (
-            f"installed pypdf {version} is outside Portapad's supported range "
+            f"installed pypdf {version} is outside PortaPad's supported range "
             f">=6.10,<7"
         )
     return {"available": True, "supported": supported, "version": version, "reason": reason}
@@ -125,8 +130,8 @@ def resolve_backend(*, frozen: bool | None = None) -> dict | None:
             "path": os.path.abspath(pdfunite),
             "preferred": False,
             "note": (
-                f"{pypdf_note}, so Portapad is using the system pdfunite fallback. "
-                "This keeps portable Portapad dependency-light, but large or complex "
+                f"{pypdf_note}, so PortaPad is using the system pdfunite fallback. "
+                "This keeps portable PortaPad dependency-light, but large or complex "
                 "joins may take longer and output compatibility can differ. Install a "
                 "supported pypdf version (>=6.10,<7) in this Python environment to use "
                 "the preferred joining backend."
@@ -140,7 +145,7 @@ def backend_help_text() -> str:
     if bool(getattr(sys, "frozen", False)):
         detail = f" ({status['reason']})" if status.get("reason") else ""
         return (
-            "This packaged Portapad build could not load a supported bundled pypdf "
+            "This packaged PortaPad build could not load a supported bundled pypdf "
             f"PDF-joining backend{detail}. Reinstall or rebuild the package; the normal "
             "reader remains usable."
         )
@@ -148,13 +153,13 @@ def backend_help_text() -> str:
     if status["available"] and status.get("reason"):
         pypdf_detail = status["reason"]
     return (
-        f"Portapad cannot use its preferred PDF-joining backend because {pypdf_detail}, "
+        f"PortaPad cannot use its preferred PDF-joining backend because {pypdf_detail}, "
         "and the host 'pdfunite' fallback was not found.\n\n"
         "For portable source, install a supported pypdf version in the Python "
-        "environment used to run Portapad:\n\n"
+        "environment used to run PortaPad:\n\n"
         "    python3 -m pip install 'pypdf>=6.10,<7'\n\n"
         "Alternatively, install pdfunite with your operating system package manager "
-        "and Portapad will use it as a dependency-free fallback. If you do not use PDF "
+        "and PortaPad will use it as a dependency-free fallback. If you do not use PDF "
         "joining, no extra dependency is required. You can hide the feature for a "
         "launch with --disable-pdf-join."
     )
@@ -179,8 +184,18 @@ def _temp_output(destination: str) -> tuple[int, str]:
     raise PdfJoinError("Could not create a unique temporary output file.")
 
 
+def _windows_join_sharing_error(exc: OSError) -> bool:
+    """Only Windows sharing (32) and lock (33) violations are retryable."""
+    return os.name == "nt" and getattr(exc, "winerror", None) in (32, 33)
+
+
 def install_joined_output(temporary: str, destination: str) -> None:
-    """Atomically install a verified join, preserving an existing target's mode."""
+    """Atomically install a verified join, preserving an existing target's mode.
+
+    Linux retains one immediate os.replace(); only transient Windows file-sharing
+    errors receive three bounded retries. Never delete/overwrite by non-atomic
+    fallback. Callers retain a verified temporary PDF if installation fails.
+    """
     temporary = os.path.abspath(os.path.expanduser(os.fspath(temporary)))
     destination = os.path.abspath(os.path.expanduser(os.fspath(destination)))
     try:
@@ -188,17 +203,34 @@ def install_joined_output(temporary: str, destination: str) -> None:
     except FileNotFoundError:
         existing_mode = None
     except OSError as exc:
-        raise PdfJoinError(f"Could not inspect the destination PDF: {exc}") from exc
+        raise PdfJoinInstallError(f"Could not inspect the destination PDF: {exc}") from exc
 
     if existing_mode is not None:
         try:
             os.chmod(temporary, existing_mode)
         except OSError as exc:
-            raise PdfJoinError(f"Could not preserve the destination permissions: {exc}") from exc
-    try:
-        os.replace(temporary, destination)
-    except OSError as exc:
-        raise PdfJoinError(f"Could not install the joined PDF: {exc}") from exc
+            raise PdfJoinInstallError(
+                f"Could not preserve the destination permissions: {exc}"
+            ) from exc
+
+    # Delay is confined to the Windows rename operation; Linux makes exactly
+    # the same single atomic replacement attempt as in Portapad 1.2.0.
+    windows_retry_delays = (0.10, 0.20, 0.30)
+    for attempt in range(len(windows_retry_delays) + 1):
+        try:
+            os.replace(temporary, destination)
+            return
+        except OSError as exc:
+            if _windows_join_sharing_error(exc):
+                if attempt < len(windows_retry_delays):
+                    time.sleep(windows_retry_delays[attempt])
+                    continue
+                raise PdfJoinInstallError(
+                    "Windows could not install the joined PDF after retrying a "
+                    "sharing/lock violation. Close applications using the target "
+                    f"or temporary PDF and try again. Details: {exc}"
+                ) from exc
+            raise PdfJoinInstallError(f"Could not install the joined PDF: {exc}") from exc
 
 
 def _reader_has_page_annotations(reader) -> bool:
@@ -402,7 +434,7 @@ def create_joined_temp(paths, destination, backend, *, progress=None, cancelled=
         output_bytes = os.path.getsize(temporary)
         if output_bytes > MAX_JOIN_OUTPUT_BYTES:
             raise PdfJoinError(
-                f"The joined PDF is larger than Portapad's {MAX_JOIN_OUTPUT_BYTES // (1024 * 1024)} MiB reader limit."
+                f"The joined PDF is larger than PortaPad's {MAX_JOIN_OUTPUT_BYTES // (1024 * 1024)} MiB reader limit."
             )
         with open(temporary, "rb") as handle:
             if handle.read(5) != b"%PDF-":
