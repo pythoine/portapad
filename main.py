@@ -1,32 +1,27 @@
 #!/usr/bin/env python3
-"""Portable Portapad source launcher.
+"""Portable and freezer-compatible public PortaPad entry point.
 
-Keep this file beside the ``portapad`` directory.  The application module,
-assets, documentation, QA and packaging tools all live inside that directory.
-The launcher resolves them from its own location rather than the shell's
-current working directory.
+Keep this file beside the ``portapad`` package.  Application resources are
+resolved relative to the package, never the working directory.
 """
 from __future__ import annotations
 
-import runpy
 import sys
-from pathlib import Path
+
+from portapad.version import APP_NAME, APP_VERSION
 
 
-def main() -> None:
-    root = Path(__file__).resolve().parent
-    program_root = root / "portapad"
-    entry_point = program_root / "portapad.py"
+def main() -> int:
+    if "--version" in sys.argv[1:]:
+        print(f"{APP_NAME} {APP_VERSION}")
+        return 0
 
-    if not entry_point.is_file():
-        raise SystemExit(
-            "PortaPad's program folder is incomplete: "
-            f"{entry_point} was not found. Keep main.py beside the portapad folder."
-        )
+    # Explicit package import for generic freezer analysis.
+    # Delaying Qt imports until here keeps --version dependency-free.
+    from portapad.portapad import main as application_main
 
-    sys.path.insert(0, str(program_root))
-    runpy.run_path(str(entry_point), run_name="__main__")
+    return application_main()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

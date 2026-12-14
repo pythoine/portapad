@@ -5,11 +5,16 @@ import ast
 import hashlib
 import json
 import re
+import os
+import stat
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 APP_NAME = "PortaPad"
 APP_ID = "portapad"
-APP_VERSION = "1.2.5"
+APP_VERSION = "1.2.8"
 PROGRAM_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = PROGRAM_ROOT.parent
 MANIFEST = PROGRAM_ROOT / "SOURCE_MANIFEST.sha256"
@@ -51,18 +56,26 @@ def check_manifest() -> None:
             fail("malformed SOURCE_MANIFEST.sha256 entry")
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             fail(f"invalid manifest digest: {relative}")
+        # Mandatory portable manifest syntax: no ./, ../, absolute, empty
+        # segments, backslashes or Windows-drive/URI prefixes.
+        segments = relative.split("/")
+        if (not relative or relative.startswith("/")
+                or "\\" in relative or ":" in segments[0]
+                or any(segment in ("", ".", "..") for segment in segments)
+                or Path(relative).as_posix() != relative):
+            fail(f"unsafe or non-portable source-relative path: {relative!r}")
         if relative in expected:
             fail(f"duplicate manifest entry: {relative}")
         expected[relative] = digest
     actual = manifest_files()
-    names = {f"./{p.relative_to(PROJECT_ROOT).as_posix()}" for p in actual}
+    names = {p.relative_to(PROJECT_ROOT).as_posix() for p in actual}
     if set(expected) != names:
         fail(
             "source manifest file list mismatch; "
             f"missing={sorted(names - set(expected))[:3]} extra={sorted(set(expected) - names)[:3]}"
         )
     for path in actual:
-        rel = f"./{path.relative_to(PROJECT_ROOT).as_posix()}"
+        rel = path.relative_to(PROJECT_ROOT).as_posix()
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if expected.get(rel) != digest:
             fail(f"source manifest digest mismatch: {rel}")
@@ -77,8 +90,8 @@ def source_region(source: str, start: str, end: str) -> str:
 
 def main() -> int:
     root_entries = {p.name for p in PROJECT_ROOT.iterdir()}
-    if root_entries != {"README.md", "main.py", "suite-pythoine-component.json", "portapad"}:
-        fail(f"portable root must contain exactly README.md, main.py, suite-pythoine-component.json and portapad/; found {sorted(root_entries)}")
+    if root_entries != {"LICENSE", "README.md", "main.py", "suite-pythoine-component.json", "portapad"}:
+        fail(f"portable root must contain exactly LICENSE, README.md, main.py, suite-pythoine-component.json and portapad/; found {sorted(root_entries)}")
 
     symlinks = [p for p in PROJECT_ROOT.rglob("*") if p.is_symlink()]
     if symlinks:
@@ -94,9 +107,12 @@ def main() -> int:
 
     required = [
         PROJECT_ROOT / "main.py",
+        PROJECT_ROOT / "LICENSE",
         PROJECT_ROOT / "README.md",
         PROJECT_ROOT / "suite-pythoine-component.json",
         PROGRAM_ROOT / "portapad.py",
+        PROGRAM_ROOT / "__init__.py",
+        PROGRAM_ROOT / "version.py",
         PROGRAM_ROOT / "pdf_join.py",
         PROGRAM_ROOT / "requirements.txt",
         PROGRAM_ROOT / "requirements-optional-pdf-join.txt",
@@ -110,6 +126,7 @@ def main() -> int:
         PROGRAM_ROOT / "assets/icons/portapad.svg",
         PROGRAM_ROOT / "assets/icons/portapad.ico",
         PROGRAM_ROOT / "qa/run-qa.sh",
+        PROGRAM_ROOT / "qa/test_entrypoint_127.py",
     ]
     for path in required:
         require_file(path)
@@ -135,11 +152,39 @@ def main() -> int:
             fail(f"Python syntax error in {path.relative_to(PROJECT_ROOT)}: {exc}")
 
     main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
-    for fragment in ('root / "portapad"', 'program_root / "portapad.py"', 'runpy.run_path'):
+    # Universal launcher, dependency-free version and executable contract.
+    for fragment in ('from portapad.version import APP_NAME, APP_VERSION',
+                     'from portapad.portapad import main as application_main',
+                     'if "--version" in sys.argv[1:]:', 'raise SystemExit(main())'):
         if fragment not in main_source:
-            fail(f"location-independent main.py missing: {fragment}")
-    if "Path.cwd()" in main_source or "os.getcwd" in main_source:
-        fail("main.py must not depend on current working directory")
+            fail(f"canonical public main.py contract missing: {fragment}")
+    for forbidden in ('runpy', 'run_path', 'subprocess', 'Path.cwd()', 'os.getcwd'):
+        if forbidden in main_source:
+            fail(f"public launcher must not use dynamic execution or cwd: {forbidden}")
+    if not main_source.startswith('#!/usr/bin/env python3\n'):
+        fail('public launcher lacks Python shebang')
+    if not (PROJECT_ROOT / 'main.py').stat().st_mode & stat.S_IXUSR:
+        fail('root main.py has no executable bit')
+    if (PROJECT_ROOT / 'LICENSE').read_bytes() != (PROGRAM_ROOT / 'LICENSE').read_bytes():
+        fail('root LICENSE must be an exact copy of the retained original licence')
+    version_module = (PROGRAM_ROOT / 'version.py').read_text(encoding='utf-8')
+    for required in ('APP_NAME = "PortaPad"', f'APP_VERSION = "{APP_VERSION}"'):
+        if required not in version_module:
+            fail(f'version module mismatch: {required}')
+    if 'PyQt6' in version_module or 'import portapad' in version_module:
+        fail('version module must be dependency-free')
+    if __import__('ast').parse(main_source).body[-1].__class__.__name__ != 'If':
+        fail('root launcher has no import-safe main guard')
+    with tempfile.TemporaryDirectory(prefix='portapad-version-qa-') as isolated:
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1',
+                   HOME=isolated, XDG_CONFIG_HOME=isolated)
+        result = subprocess.run([sys.executable, '-S', str(PROJECT_ROOT / 'main.py'), '--version'],
+                                cwd=isolated, env=env, capture_output=True,
+                                text=True, timeout=15)
+        if (result.returncode, result.stdout, result.stderr) != (0, f'PortaPad {APP_VERSION}\n', ''):
+            fail(f'dependency-free --version failed: {result.returncode}, {result.stdout!r}, {result.stderr!r}')
+        if list(Path(isolated).iterdir()):
+            fail('--version created files in clean user environment')
 
     suite_manifest_path = PROJECT_ROOT / "suite-pythoine-component.json"
     try:
@@ -163,12 +208,20 @@ def main() -> int:
         if suite_manifest.get(key) != value:
             fail(f"Suite component manifest mismatch for {key}: {suite_manifest.get(key)!r}")
 
+    if 'application.setDesktopFileName(DESKTOP_ID)' not in (PROGRAM_ROOT / 'portapad.py').read_text(encoding='utf-8'):
+        fail('Qt desktop identity does not match declared desktop ID')
+    if suite_manifest.get('desktop_id') != 'io.github.brunonlinespace.portapad':
+        fail('desktop identity changed')
+    if (PROGRAM_ROOT / "__init__.py").read_text(encoding="utf-8") != '"""PortaPad application package."""\n':
+        fail("minimal PortaPad package initialiser changed")
+
     source = (PROGRAM_ROOT / "portapad.py").read_text(encoding="utf-8")
     for literal in (
-        'APP_NAME = "PortaPad"',
+        'from .version import APP_NAME, APP_VERSION',
         'APP_ID = "portapad"',
-        'APP_VERSION = "1.2.5"',
-        '# Source revision: 1.2.5',
+        'DESKTOP_ID = "io.github.brunonlinespace.portapad"',
+        'application.setDesktopFileName(DESKTOP_ID)',
+        '# Source revision: 1.2.8',
         'GITHUB_URL = "https://github.com/pythoine/portapad"',
         '--portapad-smoke-test',
         'GUI smoke test passed.',
@@ -376,10 +429,10 @@ def main() -> int:
 
     public_readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
     internal_readme = (PROGRAM_ROOT / "README.md").read_text(encoding="utf-8")
-    if "Current release: **1.2.5**" not in public_readme:
-        fail("public root README must declare the 1.2.5 release")
+    if "Current release: **1.2.8**" not in public_readme:
+        fail("public root README must declare the 1.2.8 release")
     # The public README is locked: only version references and this approved
-    # four-link section plus application-name/repository references may change for the PortaPad 1.2.5 corrective release.
+    # four-link section plus application-name/repository references may change for the PortaPad 1.2.8 corrective release.
     approved_links = (
         "## Links\n\n"
         "- PortaPad: <https://github.com/pythoine/portapad>\n"
@@ -455,8 +508,8 @@ def main() -> int:
                          'QDialog#keyboardShortcutsDialog QTableWidget::item:selected'):
             if fragment not in qss:
                 fail(f"{name} missing Beespector Keyboard Shortcuts theme rule: {fragment}")
-    if 'Current release: **1.2.5**' not in public_readme or 'App Drag-and-Drop' not in public_readme:
-        fail("public root README not surgically updated for 1.2.5")
+    if 'Current release: **1.2.8**' not in public_readme or 'App Drag-and-Drop' not in public_readme:
+        fail("public root README not surgically updated for 1.2.8")
     # 1.1.7: Beespector 0.2.2's single owning-window dialog theme model.
     appearance = (PROGRAM_ROOT / "appearance.py").read_text(encoding="utf-8")
     for fragment in (
@@ -599,7 +652,7 @@ def main() -> int:
     for fragment in ('except PdfJoinInstallError as exc:', 'retained for recovery at:'):
         if fragment not in finalize_region:
             fail(f"1.2.2 verified-output recovery missing: {fragment}")
-    if hashlib.sha256((PROJECT_ROOT / "README.md").read_bytes()).hexdigest() != "0f356e0160f22949f26d43b7d95673b3bd6d3e43f4b1f954b10553e064f75738":
+    if hashlib.sha256((PROJECT_ROOT / "README.md").read_bytes()).hexdigest() != "c13634a8a0f407fde6807e7d4e70467836f75b74a805489f66f660278b28a159":
         fail("locked public README changed outside approved name, repository, version and Links updates")
     # 1.2.3 PDF-only Documentation; no host Markdown viewer, no PDF engine fork.
     documentation = source_region(source, '    def documentation_path(self):',

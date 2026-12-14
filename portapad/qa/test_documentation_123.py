@@ -76,7 +76,7 @@ class DocumentationTests(unittest.TestCase):
             self.assertEqual(len(doc), 9)
             text = "\n".join(page.get_text() for page in doc)
         self.assertIn("PortaPad", text)
-        self.assertIn("1.2.5", text)
+        self.assertIn("1.2.8", text)
         self.assertIn("Join PDFs", text)
         self.assertIn("Keyboard Shortcuts", text)
         self.assertIn("GNU General Public License", text)

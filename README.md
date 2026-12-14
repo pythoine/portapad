@@ -14,7 +14,7 @@
 
 PortaPad is a lightweight, read-only desktop PDF reader for Linux and Windows. It focuses on straightforward Single Page reading, native PDF Contents/bookmarks, practical navigation and zoom controls, printing, file actions, and optional PDF joining without introducing PDF editing, annotations, OCR, JavaScript execution, or an embedded browser.
 
-Current release: **1.2.5**
+Current release: **1.2.8**
 
 Repository: <https://github.com/pythoine/portapad>
 
@@ -321,7 +321,7 @@ Configuration includes:
 
 ## Scope
 
-PortaPad 1.2.5 is a **read-only Single Page PDF reader**.
+PortaPad 1.2.8 is a **read-only Single Page PDF reader**.
 
 It intentionally does not provide:
 

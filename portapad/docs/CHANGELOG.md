@@ -1,3 +1,25 @@
+## 1.2.8 — Portable source manifest path corrective
+
+- Corrected all authoritative source-manifest entries to canonical source-root-relative POSIX paths, without a leading `./`, after Factory 10X-05 rejected the 1.2.7 manifest's `./LICENSE` entry before building.
+- Strengthened source QA to reject absolute, parent, dot-prefixed, empty-segment, Windows-style, and noncanonical manifest paths, while preserving full SHA-256 coverage.
+- Updated only normal release versions in the protected root README, component/runtime identity, and the approved nine-page documentation PDF. No PDF reader, theme, assets, launcher logic, licensing, or packaging factory changes.
+- Source checks do not constitute a successful Factory 10X AppImage build; that native packaging test remains pending.
+
+
+## 1.2.7 — Universal entry-point and source-contract corrective
+
+- Added a root `LICENSE` as a byte-identical copy of the existing `portapad/LICENSE`; original licence remains untouched.
+- Replaced the root `runpy` launcher with a conventional package-import entry point; `--version` uses an import-safe identity module without Qt or other runtime dependencies.
+- Made package-internal imports work from both the public launcher and supported direct internal execution; preserved reader and PDF-join behaviour.
+- Aligned Qt's desktop-file name with the unchanged Suite component `desktop_id`, and preserved the executable bit on root `main.py`.
+- Updated source QA, release manifests and the bundled documentation's release version without changing approved appearance assets or reader functionality.
+- No AppImage factory, external packaging profile or application-owned themes changed. Native target verification remains outstanding.
+
+## 1.2.6 — Minimal Python package initialiser (2026-12-12)
+
+- Adds `portapad/__init__.py` as a minimal, import-free package marker. No launcher, imports, reader behaviour, themes, or packaging profiles change.
+- Advances release metadata to 1.2.6, updates only version references in the locked public README and existing nine-page PDF documentation, and refreshes source QA and SHA-256 manifest.
+
 ## 1.2.5 — Public README and bundled PDF identity corrective (2026-12-10)
 
 - Corrects the 1.2.4 public root README rebrand omission: updates the application name throughout public-facing prose, heading and logo alt text; updates both the introductory repository URL and the logo hyperlink to `github.com/pythoine/portapad`.

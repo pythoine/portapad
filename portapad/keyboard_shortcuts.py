@@ -9,8 +9,12 @@ from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QLabel,
     QTableWidget, QTableWidgetItem, QAbstractItemView, QDialogButtonBox,
 )
-from appearance import ThemedComboBox
-from shortcut_search import _shortcut_tokens, _shortcut_query_matches
+if __package__:
+    from .appearance import ThemedComboBox
+    from .shortcut_search import _shortcut_tokens, _shortcut_query_matches
+else:  # Preserve direct import from the application directory.
+    from appearance import ThemedComboBox
+    from shortcut_search import _shortcut_tokens, _shortcut_query_matches
 
 APP_NAME = "PortaPad"
 

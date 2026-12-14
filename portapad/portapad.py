@@ -5,8 +5,8 @@
 #
 # GPLv3-or-later
 #
-# Version: 1.2.5
-# Source revision: 1.2.5
+# Version: 1.2.8
+# Source revision: 1.2.8
 # ==============================================================================
 
 import html
@@ -91,20 +91,36 @@ except ImportError as exc:  # Graceful startup failure for incomplete Qt install
     PDF_NO_ERROR = None
 
 try:
-    from pdf_join import (
-        MAX_MERGE_FILES,
-        MAX_MERGE_PAGES,
-        MAX_MERGE_TOTAL_BYTES,
-        PdfJoinCancelled,
-        PdfJoinError,
-        PdfJoinInstallError,
-        backend_help_text,
-        create_joined_temp,
-        inspect_file as inspect_join_file,
-        install_joined_output,
-        resolve_backend as resolve_pdf_join_backend,
-        self_test_pypdf as pdf_join_self_test_pypdf,
-    )
+    if __package__:
+        from .pdf_join import (
+            MAX_MERGE_FILES,
+            MAX_MERGE_PAGES,
+            MAX_MERGE_TOTAL_BYTES,
+            PdfJoinCancelled,
+            PdfJoinError,
+            PdfJoinInstallError,
+            backend_help_text,
+            create_joined_temp,
+            inspect_file as inspect_join_file,
+            install_joined_output,
+            resolve_backend as resolve_pdf_join_backend,
+            self_test_pypdf as pdf_join_self_test_pypdf,
+        )
+    else:  # Preserve supported direct ``python portapad/portapad.py`` execution.
+        from pdf_join import (
+            MAX_MERGE_FILES,
+            MAX_MERGE_PAGES,
+            MAX_MERGE_TOTAL_BYTES,
+            PdfJoinCancelled,
+            PdfJoinError,
+            PdfJoinInstallError,
+            backend_help_text,
+            create_joined_temp,
+            inspect_file as inspect_join_file,
+            install_joined_output,
+            resolve_backend as resolve_pdf_join_backend,
+            self_test_pypdf as pdf_join_self_test_pypdf,
+        )
     PDF_JOIN_MODULE_AVAILABLE = True
     PDF_JOIN_IMPORT_ERROR = None
 except Exception as exc:
@@ -126,21 +142,30 @@ except Exception as exc:
     PDF_JOIN_MODULE_AVAILABLE = False
     PDF_JOIN_IMPORT_ERROR = exc
 
-from keyboard_shortcuts import KeyboardShortcutsDialog
-
-from appearance import (
-    configure_theme_root, retro_theme_resources, apply_retro_theme,
-    apply_linspectacles_theme, restore_original_window_appearance,
-    apply_dialog_appearance, install_dialog_theme_filter, uninstall_dialog_theme_filter,
-    prepare_combo_popup,
-)
+if __package__:
+    from .keyboard_shortcuts import KeyboardShortcutsDialog
+    from .appearance import (
+        configure_theme_root, retro_theme_resources, apply_retro_theme,
+        apply_linspectacles_theme, restore_original_window_appearance,
+        apply_dialog_appearance, install_dialog_theme_filter, uninstall_dialog_theme_filter,
+        prepare_combo_popup,
+    )
+    from .version import APP_NAME, APP_VERSION
+else:  # Retain direct internal entry when running this file as a script.
+    from keyboard_shortcuts import KeyboardShortcutsDialog
+    from appearance import (
+        configure_theme_root, retro_theme_resources, apply_retro_theme,
+        apply_linspectacles_theme, restore_original_window_appearance,
+        apply_dialog_appearance, install_dialog_theme_filter, uninstall_dialog_theme_filter,
+        prepare_combo_popup,
+    )
+    from version import APP_NAME, APP_VERSION
 
 PDF_JOIN_DISABLED = False
 
 
-APP_NAME = "PortaPad"
 APP_ID = "portapad"
-APP_VERSION = "1.2.5"
+DESKTOP_ID = "io.github.brunonlinespace.portapad"
 GITHUB_URL = "https://github.com/pythoine/portapad"
 ISSUES_URL = f"{GITHUB_URL}/issues"
 ORGANIZATION_NAME = "brunonlinespace"
@@ -3487,7 +3512,7 @@ def main():
     application.setOrganizationName(ORGANIZATION_NAME)
     application.setOrganizationDomain(ORGANIZATION_NAME)
     if hasattr(application, "setDesktopFileName"):
-        application.setDesktopFileName(APP_ID)
+        application.setDesktopFileName(DESKTOP_ID)
     application.setQuitOnLastWindowClosed(True)
 
     if not PDF_MODULE_AVAILABLE:
